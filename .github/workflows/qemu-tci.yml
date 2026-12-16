@@ -1,4 +1,4 @@
-name: Runtime QEMU TCI build v0.0.16-fix2
+name: Runtime QEMU TCI build v0.0.16-fix3
 on:
   workflow_dispatch:
 permissions:
@@ -33,13 +33,16 @@ jobs:
           ../configure --target-list=aarch64-softmmu --enable-tcg --enable-tcg-interpreter --disable-kvm --disable-gtk --disable-sdl --disable-vnc --disable-docs --disable-tools --disable-guest-agent --disable-slirp 2>&1 | tee ../../output/configure.txt
           grep -E 'TCG backend[[:space:]]*:[[:space:]]*TCI([[:space:]]|$)' ../../output/configure.txt
           grep -E 'tcg_interpreter[[:space:]]*:[[:space:]]*true' ../../output/configure.txt
-          grep -E 'fdt support[[:space:]]*:[[:space:]]*system([[:space:]]|$)' ../../output/configure.txt
+          # QEMU 10.2 prints YES for the discovered system libfdt.
+          grep -E 'Library fdt found:[[:space:]]*YES([[:space:]]|$)' ../../output/configure.txt
+          grep -E 'fdt support[[:space:]]*:[[:space:]]*YES([[:space:]]|$)' ../../output/configure.txt
       - name: Build QEMU
         shell: bash
         run: |
           set -euxo pipefail
           ninja -C qemu/build -j2 qemu-system-aarch64 2>&1 | tee output/build.txt
           qemu/build/qemu-system-aarch64 --version | tee output/version.txt
+          ldd qemu/build/qemu-system-aarch64 | tee output/shared-libraries.txt
       - name: Smoke test paused ARM64 machine
         shell: bash
         run: |
@@ -80,6 +83,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qemu-tci-v0.0.16-fix2-report
+          name: qemu-tci-v0.0.16-fix3-report
           path: output/
           retention-days: 7
