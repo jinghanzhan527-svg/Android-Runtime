@@ -1,6 +1,17 @@
 name: Runtime iPad Simulator probe v0.0.14
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Standard macOS runner for simulator smoke test'
+        required: true
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15
+          - macos-15-intel
+          - macos-26-intel
 permissions:
   contents: read
 concurrency:
@@ -8,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   simulate:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
