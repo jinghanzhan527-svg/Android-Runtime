@@ -1,0 +1,320 @@
+name: Runtime iPadOS Pixman probe v0.0.21
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Apple Silicon preferred; Intel fallback for simulator availability
+        type: choice
+        required: true
+        default: macos-26
+        options:
+          - macos-26
+          - macos-26-intel
+permissions:
+  contents: read
+concurrency:
+  group: runtime-ios-pixman-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Inspect Xcode SDKs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p work output
+          uname -m | tee output/sdk-info.txt
+          xcodebuild -version | tee -a output/sdk-info.txt
+          xcrun --sdk iphoneos --show-sdk-version | tee -a output/sdk-info.txt
+          xcrun --sdk iphonesimulator --show-sdk-version | tee -a output/sdk-info.txt
+      - name: Fetch verified Pixman source and build tools
+        shell: bash
+        run: |
+          set -euxo pipefail
+          curl --fail --location --retry 3 --connect-timeout 20 https://cairographics.org/releases/pixman-0.46.4.tar.gz -o work/pixman.tar.gz
+          echo '10ddb88b51f5456c440d77a7b4230600b099e818378a9b55f715bbe5ec3d9f1e9da2124d28a2bd3377f1ab20af87e0ec4fa9dadaa20a2f1f880dd2dc7f27ca6c  work/pixman.tar.gz' | shasum -a 512 -c
+          tar -xzf work/pixman.tar.gz -C work
+          cp work/pixman-0.46.4/COPYING output/PIXMAN-COPYING
+          cp work/pixman.tar.gz output/
+          shasum -a 512 work/pixman.tar.gz | tee output/source-sha512.txt
+          python3 -m venv work/venv
+          work/venv/bin/python -m pip install --disable-pip-version-check meson==1.8.2 ninja==1.11.1.4
+          work/venv/bin/meson --version | tee output/meson-version.txt
+      - name: Generate isolated pixel regression fixture
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cat > work/pixel-probe.h <<'H'
+          #ifndef RUNTIME_PIXEL_PROBE_H
+          #define RUNTIME_PIXEL_PROBE_H
+          #include <stdint.h>
+          uint32_t runtime_pixel_self_test(void);
+          #endif
+          H
+          cat > work/pixel-probe.c <<'C'
+          #include "pixel-probe.h"
+          #include <pixman.h>
+          #include <stdint.h>
+          #include <string.h>
+
+          uint32_t runtime_pixel_self_test(void) {
+              uint32_t mask = 0;
+              uint32_t input[16], out[16];
+              pixman_image_t *src = NULL, *dst = NULL;
+              pixman_region32_t clip, a, b, intersection;
+              if (strcmp(pixman_version_string(), "0.46.4") == 0) mask |= 1u << 0;
+              for (int i = 0; i < 16; ++i) input[i] = 0xff001100u + (uint32_t)i;
+              memset(out, 0, sizeof(out));
+              src = pixman_image_create_bits(PIXMAN_a8r8g8b8, 4, 4, input, 16);
+              dst = pixman_image_create_bits(PIXMAN_a8r8g8b8, 4, 4, out, 16);
+              if (!src || !dst) goto done;
+              pixman_image_composite32(PIXMAN_OP_SRC, src, NULL, dst, 0, 0, 0, 0, 0, 0, 4, 4);
+              if (memcmp(input, out, sizeof(out)) == 0) mask |= 1u << 1;
+              memset(out, 0, sizeof(out));
+              pixman_region32_init_rect(&clip, 1, 1, 2, 2);
+              int ok = pixman_image_set_clip_region32(dst, &clip);
+              if (ok) {
+                  pixman_image_composite32(PIXMAN_OP_SRC, src, NULL, dst, 0, 0, 0, 0, 0, 0, 4, 4);
+                  for (int i = 0; i < 16; ++i) {
+                      int inside = i%4 >= 1 && i%4 <= 2 && i/4 >= 1 && i/4 <= 2;
+                      if (out[i] != (inside ? input[i] : 0u)) ok = 0;
+                  }
+              }
+              pixman_image_set_clip_region32(dst, NULL);
+              pixman_region32_fini(&clip);
+              if (ok) mask |= 1u << 2;
+              for (int i = 0; i < 16; ++i) {
+                  input[i] = 0x80800000u;
+                  out[i] = 0xff0000ffu;
+              }
+              pixman_image_composite32(PIXMAN_OP_OVER, src, NULL, dst, 0, 0, 0, 0, 0, 0, 4, 4);
+              ok = 1;
+              for (int i = 0; i < 16; ++i) if (out[i] != 0xff80007fu) ok = 0;
+              if (ok) mask |= 1u << 3;
+              pixman_region32_init_rect(&a, 0, 0, 3, 3);
+              pixman_region32_init_rect(&b, 1, 1, 3, 3);
+              pixman_region32_init(&intersection);
+              ok = pixman_region32_intersect(&intersection, &a, &b);
+              const pixman_box32_t *extents = pixman_region32_extents(&intersection);
+              if (ok && extents->x1 == 1 && extents->y1 == 1 && extents->x2 == 3 && extents->y2 == 3 &&
+                  pixman_region32_n_rects(&intersection) == 1) mask |= 1u << 4;
+              pixman_region32_fini(&intersection);
+              pixman_region32_fini(&b);
+              pixman_region32_fini(&a);
+              memset(out, 0, sizeof(out));
+              pixman_color_t red = {0xffff, 0, 0, 0xffff};
+              pixman_box32_t box = {1, 1, 3, 3};
+              ok = pixman_image_fill_boxes(PIXMAN_OP_SRC, dst, &red, 1, &box);
+              for (int i = 0; i < 16; ++i) {
+                  int inside = i%4 >= 1 && i%4 <= 2 && i/4 >= 1 && i/4 <= 2;
+                  if (out[i] != (inside ? 0xffff0000u : 0u)) ok = 0;
+              }
+              if (ok) mask |= 1u << 5;
+          done:
+              if (src) pixman_image_unref(src);
+              if (dst) pixman_image_unref(dst);
+              return mask;
+          }
+          C
+          cat > work/Probe.swift <<'SWIFT'
+          import SwiftUI
+          import Foundation
+
+          @main struct PixelProbeApp: App {
+              var body: some Scene {
+                  WindowGroup { ProbeView() }
+              }
+          }
+
+          struct ProbeView: View {
+              @State private var report = "等待測試"
+              @State private var didRun = false
+              var body: some View {
+                  NavigationStack {
+                      List {
+                          Button("執行像素測試", action: runTest)
+                          Text(report).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                          Text("Pixman 像素相依庫測試，不包含 Android 或完整 QEMU 引擎。")
+                      }
+                      .navigationTitle("Runtime Lab · Pixman")
+                  }
+                  .onAppear {
+                      if !didRun && CommandLine.arguments.contains("--self-test") {
+                          didRun = true
+                          runTest()
+                      }
+                  }
+              }
+
+              private func runTest() {
+                  let flags = runtime_pixel_self_test()
+                  let names = ["version", "pixel copy", "clip rectangle", "alpha blend", "region intersection", "fill rectangle"]
+                  let results = names.enumerated().map { i, name in
+                      let passed = (flags & (UInt32(1) << i)) != 0
+                      return (passed ? "PASS: " : "FAIL: ") + name
+                  }
+                  let passed = results.filter { $0.hasPrefix("PASS:") }.count
+                  report = "PIXMAN: \(passed)/\(names.count)\n" + results.joined(separator: "\n")
+                  do {
+                      let folder = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                      try report.write(to: folder.appendingPathComponent("pixel-results.txt"), atomically: true, encoding: .utf8)
+                  } catch {
+                      report += "\nReport write failed: \(error.localizedDescription)"
+                  }
+              }
+          }
+          SWIFT
+          cp work/pixel-probe.c work/pixel-probe.h work/Probe.swift output/
+      - name: Cross-compile static Pixman and Swift app for both SDKs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export PATH="$PWD/work/venv/bin:$PATH"
+          for mode in device simulator; do
+            if [ "$mode" = device ]; then
+              SDKNAME=iphoneos
+              ARCH=arm64
+              TARGET=arm64-apple-ios17.0
+            else
+              SDKNAME=iphonesimulator
+              ARCH="$(uname -m)"
+              TARGET="$ARCH-apple-ios17.0-simulator"
+            fi
+            SDK="$(xcrun --sdk "$SDKNAME" --show-sdk-path)"
+            CC="$(xcrun --sdk "$SDKNAME" --find clang)"
+            AR="$(xcrun --sdk "$SDKNAME" --find ar)"
+            STRIP="$(xcrun --sdk "$SDKNAME" --find strip)"
+            FAMILY="$ARCH"
+            if [ "$ARCH" = arm64 ]; then FAMILY=aarch64; fi
+            mkdir -p "work/$mode" "output/$mode"
+            cat > "work/$mode/cross.ini" <<EOF
+          [binaries]
+          c = ['$CC', '-target', '$TARGET', '-isysroot', '$SDK']
+          ar = '$AR'
+          strip = '$STRIP'
+          [host_machine]
+          system = 'darwin'
+          cpu_family = '$FAMILY'
+          cpu = '$FAMILY'
+          endian = 'little'
+          [properties]
+          needs_exe_wrapper = true
+          EOF
+            cp "work/$mode/cross.ini" "output/$mode/"
+            meson setup "work/$mode/build" work/pixman-0.46.4 --cross-file "work/$mode/cross.ini" --buildtype=release --default-library=static --wrap-mode=nodownload -Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled 2>&1 | tee "output/$mode/configure.txt"
+            meson compile -C "work/$mode/build" -j 3 2>&1 | tee "output/$mode/build.txt"
+            LIB="$(find "work/$mode/build" -name libpixman-1.a -type f -print -quit)"
+            test -n "$LIB"
+            cp "$LIB" "output/$mode/libpixman-1.a"
+            test "$(lipo -archs "output/$mode/libpixman-1.a")" = "$ARCH"
+            mkdir -p "work/$mode/archive-members"
+            (cd "work/$mode/archive-members"; "$AR" -x "../../../output/$mode/libpixman-1.a")
+            test "$(find "work/$mode/archive-members" -name '*.o' | wc -l | tr -d ' ')" -gt 10
+            xcrun --sdk "$SDKNAME" clang -target "$TARGET" -isysroot "$SDK" -std=gnu11 -O2 -Iwork/pixman-0.46.4/pixman -I"work/$mode/build/pixman" -c work/pixel-probe.c -o "work/$mode/probe.o"
+            DEST="work/$mode/RuntimePixel"
+            if [ "$mode" = simulator ]; then
+              mkdir -p work/RuntimePixel.app
+              DEST=work/RuntimePixel.app/RuntimePixel
+            fi
+            xcrun --sdk "$SDKNAME" swiftc -O -parse-as-library -target "$TARGET" -sdk "$SDK" -import-objc-header work/pixel-probe.h work/Probe.swift "work/$mode/probe.o" "output/$mode/libpixman-1.a" -o "$DEST"
+            xcrun vtool -show-build "$DEST" | tee "output/$mode/sdk-build.txt"
+          done
+          python3 - <<'PY' | tee output/macho-validation.txt
+          import platform, struct
+          from pathlib import Path
+          def verify(path, cpu, expected_platform):
+              data = path.read_bytes()
+              assert data[:4] == b"\xcf\xfa\xed\xfe", path
+              cputype = struct.unpack_from("<I", data, 4)[0]
+              assert cputype == cpu, (path, hex(cputype))
+              ncmds = struct.unpack_from("<I", data, 16)[0]
+              off = 32
+              found = []
+              for _ in range(ncmds):
+                  cmd, size = struct.unpack_from("<II", data, off)
+                  assert size >= 8 and off+size <= len(data), path
+                  if cmd == 0x32:
+                      found.append(struct.unpack_from("<I", data, off+8)[0])
+                  off += size
+              assert found == [expected_platform], (path, found)
+              print(f"PASS: {path} CPU={cpu:#x} platform={expected_platform}")
+          sim_cpu = {"arm64": 0x0100000c, "x86_64": 0x01000007}[platform.machine()]
+          for mode, cpu, plat in [("device", 0x0100000c, 2), ("simulator", sim_cpu, 7)]:
+              for obj in sorted(Path(f"work/{mode}").rglob("archive-members/*.o")) + [Path(f"work/{mode}/probe.o")]:
+                  verify(obj, cpu, plat)
+          verify(Path("work/device/RuntimePixel"), 0x0100000c, 2)
+          verify(Path("work/RuntimePixel.app/RuntimePixel"), sim_cpu, 7)
+          PY
+      - name: Select available iPad simulator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          xcrun simctl list devices available -j > work/devices.json
+          python3 - <<'PY' > work/udid
+          import json, re
+          devices = json.load(open("work/devices.json"))["devices"]
+          candidates = []
+          for runtime, entries in devices.items():
+              if ".iOS-" not in runtime:
+                  continue
+              version = tuple(int(n) for n in re.findall(r"\d+", runtime.split(".iOS-")[-1]))
+              for device in entries:
+                  if device.get("isAvailable") and device["name"].startswith("iPad"):
+                      candidates.append((version, device["name"], device["udid"]))
+          if not candidates:
+              raise SystemExit("No available iPad simulator")
+          print(max(candidates)[2])
+          PY
+          cat work/udid | tee -a output/sdk-info.txt
+      - name: Prepare and run simulator-only test app
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          import plistlib
+          with open("work/RuntimePixel.app/Info.plist", "wb") as f:
+              plistlib.dump({
+                  "CFBundleIdentifier": "org.runtimelab.pixelprobe",
+                  "CFBundleName": "RuntimePixel",
+                  "CFBundleDisplayName": "Runtime Pixel",
+                  "CFBundleExecutable": "RuntimePixel",
+                  "CFBundlePackageType": "APPL",
+                  "CFBundleVersion": "21",
+                  "CFBundleShortVersionString": "0.0.21",
+                  "CFBundleSupportedPlatforms": ["iPhoneSimulator"],
+                  "MinimumOSVersion": "17.0",
+                  "UIDeviceFamily": [1, 2],
+                  "UILaunchScreen": {},
+              }, f)
+          PY
+          plutil -lint work/RuntimePixel.app/Info.plist
+          codesign --force --sign - work/RuntimePixel.app
+          UDID=$(cat work/udid)
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" work/RuntimePixel.app
+          xcrun simctl launch --terminate-running-process "$UDID" org.runtimelab.pixelprobe --self-test | tee output/launch.txt
+          DATA=$(xcrun simctl get_app_container "$UDID" org.runtimelab.pixelprobe data)
+          REPORT="$DATA/Documents/pixel-results.txt"
+          for i in $(seq 1 30); do
+            if [ -s "$REPORT" ]; then break; fi
+            sleep 2
+          done
+          test -s "$REPORT"
+          cp "$REPORT" output/pixel-results.txt
+          cat output/pixel-results.txt
+          grep -Fx 'PIXMAN: 6/6' output/pixel-results.txt
+          if grep -q '^FAIL:' output/pixel-results.txt; then exit 1; fi
+          xcrun simctl io "$UDID" screenshot output/runtime-pixman.png || echo "Screenshot unavailable"
+      - name: Shutdown simulator
+        if: always()
+        shell: bash
+        run: |
+          if [ -s work/udid ]; then xcrun simctl shutdown "$(cat work/udid)" || true; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-ios-pixman-v0.0.21-report
+          path: output/
+          retention-days: 7
