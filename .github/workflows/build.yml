@@ -1,0 +1,25 @@
+name: Runtime iOS compile probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile unsigned iOS ARM64 probe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p output
+          xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -isysroot "$SDK" -O2 -c Sources/probe.c -o output/probe.o
+          xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios16.0 -sdk "$SDK" -import-objc-header Sources/probe.h Sources/main.swift output/probe.o -o output/RuntimeProbe
+          file output/RuntimeProbe | tee output/build-info.txt
+          xcrun vtool -show-build output/RuntimeProbe | tee -a output/build-info.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RuntimeProbe-unsigned-build
+          path: output/
