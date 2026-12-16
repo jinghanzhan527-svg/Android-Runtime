@@ -1,0 +1,47 @@
+name: Runtime App bundle probe v0.0.13
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: runtime-bundle-probe
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run native macOS Swift-C correctness checks
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p work output
+          xcrun clang -std=c11 -O2 -Wall -Wextra -Werror -c Sources/probe.c -o work/mac-probe.o
+          xcrun swiftc -O -parse-as-library -import-objc-header Sources/probe.h Sources/InteropChecks.swift Tests/InteropCLI.swift work/mac-probe.o -o work/interop-test
+          ./work/interop-test | tee output/interop-results.txt
+      - name: Compile and inspect iPadOS app bundle (not distribution signed)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          APP=work/RuntimeProbe.app
+          mkdir -p "$APP"
+          xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -isysroot "$SDK" -O2 -c Sources/probe.c -o work/ios-probe.o
+          xcrun --sdk iphoneos swiftc -O -parse-as-library -target arm64-apple-ios16.0 -sdk "$SDK" -import-objc-header Sources/probe.h Sources/InteropChecks.swift Sources/BundleProbe.swift work/ios-probe.o -o "$APP/RuntimeProbe"
+          cp Packaging/Info.plist "$APP/Info.plist"
+          plutil -lint "$APP/Info.plist"
+          test "$(plutil -extract CFBundleExecutable raw "$APP/Info.plist")" = RuntimeProbe
+          test -x "$APP/RuntimeProbe"
+          test "$(xcrun lipo -archs "$APP/RuntimeProbe")" = arm64
+          file "$APP/RuntimeProbe" | tee output/build-info.txt
+          xcrun vtool -show-build "$APP/RuntimeProbe" | tee -a output/build-info.txt
+          plutil -p "$APP/Info.plist" | tee -a output/build-info.txt
+          echo "No authorized distribution signature or device execution was tested." | tee -a output/build-info.txt
+          ditto -c -k --keepParent "$APP" output/RuntimeProbe-app-bundle.zip
+          unzip -t output/RuntimeProbe-app-bundle.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RuntimeProbe-v0.0.13
+          path: output/
+          retention-days: 7
