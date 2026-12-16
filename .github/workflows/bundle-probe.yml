@@ -1,6 +1,17 @@
 name: Runtime App bundle probe v0.0.13
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Choose Linux scheduling check or standard macOS build runner'
+        required: true
+        type: choice
+        default: ubuntu-latest
+        options:
+          - ubuntu-latest
+          - macos-15
+          - macos-26
+          - macos-15-intel
 permissions:
   contents: read
 concurrency:
@@ -8,11 +19,42 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Check runner environment
+        shell: bash
+        run: |
+          set -euxo pipefail
+          uname -a
+          if [ "$(uname -s)" = Darwin ]; then
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+          else
+            cc --version
+          fi
+      - name: Linux C smoke check (no Apple SDK)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p work
+          cat > work/smoke.c <<'EOF'
+          #include "probe.h"
+          #include <assert.h>
+          #include <stdio.h>
+          int main(void) {
+              assert(runtime_probe(42, 0) == 42);
+              assert(runtime_probe(42, 1) == UINT64_C(1083814273));
+              puts("PASS: Linux scheduling and C smoke check");
+              return 0;
+          }
+          EOF
+          cc -std=c11 -Wall -Wextra -Werror -O2 -ISources Sources/probe.c work/smoke.c -o work/smoke
+          ./work/smoke
       - name: Run native macOS Swift-C correctness checks
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euxo pipefail
@@ -21,6 +63,7 @@ jobs:
           xcrun swiftc -O -parse-as-library -import-objc-header Sources/probe.h Sources/InteropChecks.swift Tests/InteropCLI.swift work/mac-probe.o -o work/interop-test
           ./work/interop-test | tee output/interop-results.txt
       - name: Compile and inspect iPadOS app bundle (not distribution signed)
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euxo pipefail
@@ -41,6 +84,7 @@ jobs:
           ditto -c -k --keepParent "$APP" output/RuntimeProbe-app-bundle.zip
           unzip -t output/RuntimeProbe-app-bundle.zip
       - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
         with:
           name: RuntimeProbe-v0.0.13
           path: output/
