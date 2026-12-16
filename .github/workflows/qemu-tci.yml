@@ -1,4 +1,4 @@
-name: Runtime QEMU TCI build v0.0.16-fix3
+name: Runtime QEMU TCI build v0.0.17
 on:
   workflow_dispatch:
 permissions:
@@ -14,7 +14,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential ninja-build pkg-config python3-venv python3-pip python3-setuptools libglib2.0-dev libpixman-1-dev libffi-dev zlib1g-dev libfdt-dev
+          sudo apt-get install -y build-essential ninja-build pkg-config python3-venv python3-pip python3-setuptools libglib2.0-dev libpixman-1-dev libffi-dev zlib1g-dev libfdt-dev binutils-aarch64-linux-gnu
           gcc --version | head -n 1
           dpkg-query -W libfdt-dev libfdt1
       - name: Fetch pinned upstream release
@@ -80,9 +80,107 @@ jobs:
                       p.kill()
                       p.wait()
           PY
+      - name: Assemble trusted bare-metal ARM64 guest
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # Self-authored test only; no downloaded operating system or APK.
+          cat > output/guest.S <<'ASM'
+          .global _start
+          .section .text
+          .balign 4
+          _start:
+              mov x2, #0
+              mov x3, #1
+          sum_loop:
+              add x2, x2, x3
+              add x3, x3, #1
+              cmp x3, #101
+              b.ne sum_loop
+          
+              mov x4, #EXPECTED_SUM
+              cmp x2, x4
+              b.ne fail
+          
+              adrp x5, scratch
+              add x5, x5, :lo12:scratch
+              str x2, [x5]
+              mov x2, #0
+              ldr x6, [x5]
+              cmp x6, x4
+              b.ne fail
+          
+              adr x1, pass_msg
+              mov x0, #4
+              hlt #0xf000
+              adr x1, exit_pass
+              b exit_test
+          fail:
+              adr x1, fail_msg
+              mov x0, #4
+              hlt #0xf000
+              adr x1, exit_fail
+          exit_test:
+              mov x0, #0x18
+              hlt #0xf000
+          halt:
+              wfe
+              b halt
+          
+          pass_msg:
+              .asciz "TCI-GUEST-PASS: sum=5050; memory=OK\n"
+          fail_msg:
+              .asciz "TCI-GUEST-FAIL\n"
+          .balign 8
+          exit_pass:
+              .quad 0x20026, 0
+          exit_fail:
+              .quad 0x20026, 1
+          
+          .section .data
+          .balign 8
+          scratch:
+              .quad 0
+          .section .note.GNU-stack,"",@progbits
+          ASM
+          for mode in pass fail; do
+            expected=5050
+            if [ "$mode" = fail ]; then expected=5051; fi
+            aarch64-linux-gnu-as --defsym EXPECTED_SUM=$expected -o "output/guest-$mode.o" output/guest.S
+            aarch64-linux-gnu-ld -Ttext=0x40080000 -e _start -o "output/guest-$mode.elf" "output/guest-$mode.o"
+            aarch64-linux-gnu-readelf -h -l "output/guest-$mode.elf" | tee "output/guest-$mode-elf.txt"
+          done
+      - name: Execute ARM64 guest through TCI (positive and negative controls)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # Semihosting is enabled only for the two trusted, locally assembled fixtures.
+          # Never use it for external guests or APKs.
+          for mode in pass fail; do
+            rc=0
+            timeout --kill-after=5s 30s qemu/build/qemu-system-aarch64 \
+              -machine virt -accel tcg -cpu cortex-a57 -m 128M \
+              -display none -nodefaults -nic none -monitor none -serial none \
+              -device "loader,file=output/guest-$mode.elf,cpu-num=0" \
+              -chardev "file,id=guestlog,path=output/guest-$mode.txt" \
+              -semihosting-config enable=on,target=native,chardev=guestlog \
+              > "output/guest-$mode-host.txt" 2>&1 || rc=$?
+            printf '%s exit=%s\n' "$mode" "$rc" | tee -a output/guest-results.txt
+            cat "output/guest-$mode-host.txt" "output/guest-$mode.txt"
+            if [ "$mode" = pass ]; then
+              test "$rc" -eq 0
+              grep -Fx 'TCI-GUEST-PASS: sum=5050; memory=OK' "output/guest-$mode.txt"
+              ! grep -F 'TCI-GUEST-FAIL' "output/guest-$mode.txt"
+            else
+              test "$rc" -eq 1
+              grep -Fx 'TCI-GUEST-FAIL' "output/guest-$mode.txt"
+              ! grep -F 'TCI-GUEST-PASS' "output/guest-$mode.txt"
+            fi
+          done
+          echo "PASS: TCI executed ARM64 instructions; RAM verified; negative control rejected" | tee -a output/guest-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qemu-tci-v0.0.16-fix3-report
+          name: qemu-tci-v0.0.17-report
           path: output/
           retention-days: 7
