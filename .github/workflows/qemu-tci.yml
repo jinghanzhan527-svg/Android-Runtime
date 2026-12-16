@@ -20,6 +20,7 @@ jobs:
           mkdir -p output
           git clone --depth 1 --branch v10.2.0 https://github.com/qemu/qemu.git qemu
           git -C qemu rev-parse HEAD | tee output/source-revision.txt
+          test "$(git -C qemu rev-parse HEAD)" = 698104725efad4b29079d857dfdebbd804e34c99
           cp qemu/COPYING output/QEMU-COPYING
       - name: Configure TCI without hardware acceleration
         shell: bash
@@ -28,19 +29,26 @@ jobs:
           mkdir qemu/build
           cd qemu/build
           ../configure --target-list=aarch64-softmmu --enable-tcg --enable-tcg-interpreter --disable-kvm --disable-gtk --disable-sdl --disable-vnc --disable-docs --disable-tools --disable-guest-agent --disable-slirp 2>&1 | tee ../../output/configure.txt
-          grep -E 'CONFIG_TCG_INTERPRETER.*(y|1)' config-host.h
+          grep -E 'TCG backend[[:space:]]*:[[:space:]]*TCI([[:space:]]|$)' ../../output/configure.txt
+          grep -E 'tcg_interpreter[[:space:]]*:[[:space:]]*true' ../../output/configure.txt
       - name: Build and smoke test
         shell: bash
         run: |
           set -euxo pipefail
           ninja -C qemu/build -j2 qemu-system-aarch64 2>&1 | tee output/build.txt
           qemu/build/qemu-system-aarch64 --version | tee output/version.txt
-          qemu/build/qemu-system-aarch64 -machine virt -accel tcg -cpu cortex-a57 -m 128M -display none -nodefaults -S -monitor none -serial none -qmp stdio <<'EOF' | tee output/qmp.txt
+          timeout 60s qemu/build/qemu-system-aarch64 -machine virt -accel tcg -cpu cortex-a57 -m 128M -display none -nodefaults -S -monitor none -serial none -qmp stdio <<'EOF' | tee output/qmp.txt
           {"execute":"qmp_capabilities"}
           {"execute":"query-status"}
           {"execute":"quit"}
           EOF
-          grep -q '"status"' output/qmp.txt
+          python3 - <<'PY'
+          import json
+          records = [json.loads(line) for line in open("output/qmp.txt") if line.strip()]
+          assert not any("error" in r for r in records), records
+          assert any(isinstance(r.get("return"), dict) and r["return"].get("status") in ("prelaunch", "paused") and r["return"].get("running") is False for r in records), records
+          print("PASS: QMP confirms paused ARM64 virtual machine")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
