@@ -1,0 +1,49 @@
+name: Runtime QEMU TCI build v0.0.16
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: runtime-qemu-tci
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build pkg-config python3-venv python3-pip python3-setuptools libglib2.0-dev libpixman-1-dev libffi-dev zlib1g-dev
+      - name: Fetch pinned upstream release
+        run: |
+          mkdir -p output
+          git clone --depth 1 --branch v10.2.0 https://github.com/qemu/qemu.git qemu
+          git -C qemu rev-parse HEAD | tee output/source-revision.txt
+          cp qemu/COPYING output/QEMU-COPYING
+      - name: Configure TCI without hardware acceleration
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir qemu/build
+          cd qemu/build
+          ../configure --target-list=aarch64-softmmu --enable-tcg --enable-tcg-interpreter --disable-kvm --disable-gtk --disable-sdl --disable-vnc --disable-docs --disable-tools --disable-guest-agent --disable-slirp 2>&1 | tee ../../output/configure.txt
+          grep -E 'CONFIG_TCG_INTERPRETER.*(y|1)' config-host.h
+      - name: Build and smoke test
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ninja -C qemu/build -j2 qemu-system-aarch64 2>&1 | tee output/build.txt
+          qemu/build/qemu-system-aarch64 --version | tee output/version.txt
+          qemu/build/qemu-system-aarch64 -machine virt -accel tcg -cpu cortex-a57 -m 128M -display none -nodefaults -S -monitor none -serial none -qmp stdio <<'EOF' | tee output/qmp.txt
+          {"execute":"qmp_capabilities"}
+          {"execute":"query-status"}
+          {"execute":"quit"}
+          EOF
+          grep -q '"status"' output/qmp.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-tci-v0.0.16-report
+          path: output/
+          retention-days: 7
