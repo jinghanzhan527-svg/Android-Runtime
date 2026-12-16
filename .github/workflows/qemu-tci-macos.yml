@@ -1,0 +1,241 @@
+name: Runtime QEMU TCI Apple Silicon v0.0.19
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: runtime-qemu-tci-macos
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - name: Verify Apple Silicon runner
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p output
+          test "$(uname -m)" = arm64
+          uname -a | tee output/host-uname.txt
+          sw_vers | tee output/host-macos.txt
+          xcodebuild -version | tee output/host-xcode.txt
+          xcrun clang --version | tee output/host-clang.txt
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          for formula in glib pixman pkgconf ninja libffi dtc aarch64-elf-binutils coreutils; do
+            if ! brew list --versions "$formula" >/dev/null 2>&1; then
+              brew install "$formula"
+            fi
+          done
+          brew list --versions glib pixman pkgconf ninja libffi dtc aarch64-elf-binutils coreutils | tee output/brew-versions.txt
+          command -v aarch64-elf-as
+          command -v aarch64-elf-ld
+          command -v aarch64-elf-readelf
+          command -v gtimeout
+          python3 --version
+          export PKG_CONFIG_PATH="$(brew --prefix libffi)/lib/pkgconfig:$(brew --prefix glib)/lib/pkgconfig:$(brew --prefix pixman)/lib/pkgconfig"
+          pkg-config --modversion glib-2.0 pixman-1 libffi
+      - name: Fetch pinned upstream release
+        run: |
+          mkdir -p output
+          git clone --depth 1 --branch v10.2.0 https://github.com/qemu/qemu.git qemu
+          git -C qemu rev-parse HEAD | tee output/source-revision.txt
+          test "$(git -C qemu rev-parse HEAD)" = 698104725efad4b29079d857dfdebbd804e34c99
+          cp qemu/COPYING output/QEMU-COPYING
+      - name: Configure TCI without hardware acceleration
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir qemu/build
+          cd qemu/build
+          export PKG_CONFIG_PATH="$(brew --prefix libffi)/lib/pkgconfig:$(brew --prefix glib)/lib/pkgconfig:$(brew --prefix pixman)/lib/pkgconfig"
+          ../configure --extra-cflags="-I$(brew --prefix dtc)/include" --extra-ldflags="-L$(brew --prefix dtc)/lib" --target-list=aarch64-softmmu --enable-tcg --enable-tcg-interpreter --disable-kvm --disable-hvf --disable-cocoa --audio-drv-list= --disable-werror --disable-gtk --disable-sdl --disable-vnc --disable-docs --disable-tools --disable-guest-agent --disable-slirp 2>&1 | tee ../../output/configure.txt
+          grep -E 'TCG backend[[:space:]]*:[[:space:]]*TCI([[:space:]]|$)' ../../output/configure.txt
+          grep -E 'tcg_interpreter[[:space:]]*:[[:space:]]*true' ../../output/configure.txt
+          grep -E 'HVF support[[:space:]]*:[[:space:]]*NO([[:space:]]|$)' ../../output/configure.txt
+          grep -E 'fdt support[[:space:]]*:[[:space:]]*(YES|internal)([[:space:]]|$)' ../../output/configure.txt
+      - name: Build QEMU
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ninja -C qemu/build -j2 qemu-system-aarch64 2>&1 | tee output/build.txt
+          qemu/build/qemu-system-aarch64 --version | tee output/version.txt
+          file qemu/build/qemu-system-aarch64 | tee output/host-qemu-file.txt
+          otool -L qemu/build/qemu-system-aarch64 | tee output/shared-libraries.txt
+          test "$(lipo -archs qemu/build/qemu-system-aarch64)" = arm64
+          echo "PASS: Native Apple Silicon Mach-O arm64" | tee output/host-qemu-architecture.txt
+      - name: Smoke test paused ARM64 machine
+        shell: bash
+        run: |
+          set -euxo pipefail
+          gtimeout 60s python3 - <<'PY'
+          import json, subprocess
+          args = ["qemu/build/qemu-system-aarch64", "-machine", "virt", "-accel", "tcg", "-cpu", "cortex-a57", "-m", "128M", "-display", "none", "-nodefaults", "-S", "-monitor", "none", "-serial", "none", "-qmp", "stdio"]
+          with open("output/qmp.txt", "w") as log, open("output/qemu-stderr.txt", "w") as err:
+              p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True, bufsize=1)
+              try:
+                  def receive(predicate):
+                      for line in p.stdout:
+                          log.write(line)
+                          log.flush()
+                          print(line.rstrip(), flush=True)
+                          r = json.loads(line)
+                          if "error" in r:
+                              raise RuntimeError(r)
+                          if predicate(r):
+                              return r
+                      raise RuntimeError("QMP ended before expected response")
+                  def command(name):
+                      p.stdin.write(json.dumps({"execute": name, "id": name}) + "\n")
+                      p.stdin.flush()
+                      return receive(lambda r: r.get("id") == name)["return"]
+                  receive(lambda r: "QMP" in r)
+                  command("qmp_capabilities")
+                  status = command("query-status")
+                  assert status["status"] in ("prelaunch", "paused") and status["running"] is False, status
+                  command("quit")
+                  assert p.wait(timeout=10) == 0
+                  print("PASS: QMP confirms paused ARM64 virtual machine")
+              finally:
+                  if p.poll() is None:
+                      p.kill()
+                      p.wait()
+          PY
+      - name: Assemble trusted bare-metal ARM64 guest
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # Self-authored test only; no downloaded operating system or APK.
+          cat > output/guest.S <<'ASM'
+          .global _start
+          .section .text
+          .balign 4
+          _start:
+              mov x2, #0
+              mov x3, #1
+          sum_loop:
+              add x2, x2, x3
+              add x3, x3, #1
+              cmp x3, #101
+              b.ne sum_loop
+          
+              mov x4, #EXPECTED_SUM
+              cmp x2, x4
+              b.ne fail
+          
+              adrp x5, scratch
+              add x5, x5, :lo12:scratch
+              str x2, [x5]
+              mov x2, #0
+              ldr x6, [x5]
+              cmp x6, x4
+              b.ne fail
+          
+              adr x1, pass_msg
+              mov x0, #4
+              hlt #0xf000
+              adr x1, exit_pass
+              b exit_test
+          fail:
+              adr x1, fail_msg
+              mov x0, #4
+              hlt #0xf000
+              adr x1, exit_fail
+          exit_test:
+              mov x0, #0x18
+              hlt #0xf000
+          halt:
+              wfe
+              b halt
+          
+          pass_msg:
+              .asciz "TCI-GUEST-PASS: sum=5050; memory=OK\n"
+          fail_msg:
+              .asciz "TCI-GUEST-FAIL\n"
+          .balign 8
+          exit_pass:
+              .quad 0x20026, 0
+          exit_fail:
+              .quad 0x20026, 1
+          
+          .section .data
+          .balign 8
+          scratch:
+              .quad 0
+          .section .note.GNU-stack,"",@progbits
+          ASM
+          prefix=aarch64-elf-
+          for mode in pass fail; do
+            expected=5050
+            if [ "$mode" = fail ]; then expected=5051; fi
+            "${prefix}as" --defsym EXPECTED_SUM=$expected -o "output/guest-$mode.o" output/guest.S
+            "${prefix}ld" -Ttext=0x40400000 -e _start -o "output/guest-$mode.elf" "output/guest-$mode.o"
+            "${prefix}readelf" -h -l "output/guest-$mode.elf" | tee "output/guest-$mode-elf.txt"
+          done
+          # virt RAM: 0x40000000 to 0x48000000 (128 MiB).
+          # Keep the first MiB clear for QEMU's device tree; validate every PT_LOAD.
+          python3 - <<'PY' | tee output/guest-layout.txt
+          import struct
+          from pathlib import Path
+          for mode in ("pass", "fail"):
+              data = Path(f"output/guest-{mode}.elf").read_bytes()
+              assert data[:6] == b"\x7fELF\x02\x01", mode
+              assert struct.unpack_from("<H", data, 18)[0] == 183, mode
+              entry, phoff = struct.unpack_from("<QQ", data, 24)
+              entsize, count = struct.unpack_from("<HH", data, 54)
+              assert entry == 0x40400000 and entsize >= 56, (mode, entry, entsize)
+              ranges = []
+              executable_entry = False
+              for i in range(count):
+                  kind, flags, off, va, pa, filesz, memsz, align = struct.unpack_from("<IIQQQQQQ", data, phoff+i*entsize)
+                  if kind != 1:
+                      continue
+                  assert 0 < memsz and filesz <= memsz and off+filesz <= len(data), (mode, i)
+                  assert va == pa and 0x40100000 <= pa < pa+memsz <= 0x48000000, (mode, hex(pa), hex(memsz))
+                  assert all(pa+memsz <= lo or pa >= hi for lo, hi in ranges), (mode, i)
+                  ranges.append((pa, pa+memsz))
+                  executable_entry |= bool(flags & 1 and pa <= entry < pa+filesz)
+                  print(f"{mode} PT_LOAD: {pa:#010x}..{pa+memsz:#010x}")
+              assert executable_entry, mode
+          print("PASS: Guest ELF load ranges avoid reserved DTB region")
+          PY
+      - name: Execute ARM64 guest through TCI (positive and negative controls)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # Semihosting is enabled only for the two trusted, locally assembled fixtures.
+          # Never use it for external guests or APKs.
+          for mode in pass fail; do
+            rc=0
+            gtimeout --kill-after=5s 30s qemu/build/qemu-system-aarch64 \
+              -machine virt -accel tcg -cpu cortex-a57 -m 128M \
+              -display none -nodefaults -nic none -monitor none -serial none \
+              -device "loader,file=output/guest-$mode.elf,cpu-num=0" \
+              -chardev "file,id=guestlog,path=output/guest-$mode.txt" \
+              -semihosting-config enable=on,target=native,chardev=guestlog \
+              > "output/guest-$mode-host.txt" 2>&1 || rc=$?
+            printf '%s exit=%s\n' "$mode" "$rc" | tee -a output/guest-results.txt
+            cat "output/guest-$mode-host.txt" "output/guest-$mode.txt"
+            if [ "$mode" = pass ]; then
+              test "$rc" -eq 0
+              grep -Fx 'TCI-GUEST-PASS: sum=5050; memory=OK' "output/guest-$mode.txt"
+              if grep -F 'TCI-GUEST-FAIL' "output/guest-$mode.txt"; then exit 1; fi
+            else
+              test "$rc" -eq 1
+              grep -Fx 'TCI-GUEST-FAIL' "output/guest-$mode.txt"
+              if grep -F 'TCI-GUEST-PASS' "output/guest-$mode.txt"; then exit 1; fi
+            fi
+          done
+          echo "PASS: TCI executed ARM64 instructions; RAM verified; negative control rejected" | tee -a output/guest-results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-tci-macos-v0.0.19-report
+          path: output/
+          retention-days: 7
