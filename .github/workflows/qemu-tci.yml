@@ -1,4 +1,4 @@
-name: Runtime QEMU TCI build v0.0.16
+name: Runtime QEMU TCI build v0.0.16-fix2
 on:
   workflow_dispatch:
 permissions:
@@ -8,13 +8,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential ninja-build pkg-config python3-venv python3-pip python3-setuptools libglib2.0-dev libpixman-1-dev libffi-dev zlib1g-dev
+          sudo apt-get install -y build-essential ninja-build pkg-config python3-venv python3-pip python3-setuptools libglib2.0-dev libpixman-1-dev libffi-dev zlib1g-dev libfdt-dev
+          gcc --version | head -n 1
+          dpkg-query -W libfdt-dev libfdt1
       - name: Fetch pinned upstream release
         run: |
           mkdir -p output
@@ -31,27 +33,53 @@ jobs:
           ../configure --target-list=aarch64-softmmu --enable-tcg --enable-tcg-interpreter --disable-kvm --disable-gtk --disable-sdl --disable-vnc --disable-docs --disable-tools --disable-guest-agent --disable-slirp 2>&1 | tee ../../output/configure.txt
           grep -E 'TCG backend[[:space:]]*:[[:space:]]*TCI([[:space:]]|$)' ../../output/configure.txt
           grep -E 'tcg_interpreter[[:space:]]*:[[:space:]]*true' ../../output/configure.txt
-      - name: Build and smoke test
+          grep -E 'fdt support[[:space:]]*:[[:space:]]*system([[:space:]]|$)' ../../output/configure.txt
+      - name: Build QEMU
         shell: bash
         run: |
           set -euxo pipefail
           ninja -C qemu/build -j2 qemu-system-aarch64 2>&1 | tee output/build.txt
           qemu/build/qemu-system-aarch64 --version | tee output/version.txt
-          timeout 60s qemu/build/qemu-system-aarch64 -machine virt -accel tcg -cpu cortex-a57 -m 128M -display none -nodefaults -S -monitor none -serial none -qmp stdio <<'EOF' | tee output/qmp.txt
-          {"execute":"qmp_capabilities"}
-          {"execute":"query-status"}
-          {"execute":"quit"}
-          EOF
-          python3 - <<'PY'
-          import json
-          records = [json.loads(line) for line in open("output/qmp.txt") if line.strip()]
-          assert not any("error" in r for r in records), records
-          assert any(isinstance(r.get("return"), dict) and r["return"].get("status") in ("prelaunch", "paused") and r["return"].get("running") is False for r in records), records
-          print("PASS: QMP confirms paused ARM64 virtual machine")
+      - name: Smoke test paused ARM64 machine
+        shell: bash
+        run: |
+          set -euxo pipefail
+          timeout 60s python3 - <<'PY'
+          import json, subprocess
+          args = ["qemu/build/qemu-system-aarch64", "-machine", "virt", "-accel", "tcg", "-cpu", "cortex-a57", "-m", "128M", "-display", "none", "-nodefaults", "-S", "-monitor", "none", "-serial", "none", "-qmp", "stdio"]
+          with open("output/qmp.txt", "w") as log, open("output/qemu-stderr.txt", "w") as err:
+              p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True, bufsize=1)
+              try:
+                  def receive(predicate):
+                      for line in p.stdout:
+                          log.write(line)
+                          log.flush()
+                          print(line.rstrip(), flush=True)
+                          r = json.loads(line)
+                          if "error" in r:
+                              raise RuntimeError(r)
+                          if predicate(r):
+                              return r
+                      raise RuntimeError("QMP ended before expected response")
+                  def command(name):
+                      p.stdin.write(json.dumps({"execute": name, "id": name}) + "\n")
+                      p.stdin.flush()
+                      return receive(lambda r: r.get("id") == name)["return"]
+                  receive(lambda r: "QMP" in r)
+                  command("qmp_capabilities")
+                  status = command("query-status")
+                  assert status["status"] in ("prelaunch", "paused") and status["running"] is False, status
+                  command("quit")
+                  assert p.wait(timeout=10) == 0
+                  print("PASS: QMP confirms paused ARM64 virtual machine")
+              finally:
+                  if p.poll() is None:
+                      p.kill()
+                      p.wait()
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qemu-tci-v0.0.16-report
+          name: qemu-tci-v0.0.16-fix2-report
           path: output/
           retention-days: 7
