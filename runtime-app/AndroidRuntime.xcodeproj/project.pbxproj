@@ -28,8 +28,8 @@
         INFOPLIST_KEY_UILaunchScreen_Generation = YES;
         INFOPLIST_KEY_UIApplicationSupportsMultipleScenes = NO;
         IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-        MARKETING_VERSION = 0.0.46;
-        CURRENT_PROJECT_VERSION = 46;
+        MARKETING_VERSION = 0.0.47;
+        CURRENT_PROJECT_VERSION = 47;
         PRODUCT_BUNDLE_IDENTIFIER = "org.androidruntime.dev";
         PRODUCT_NAME = "$(TARGET_NAME)";
         SWIFT_OBJC_BRIDGING_HEADER = App/RuntimeAppBackend.h;
@@ -47,8 +47,8 @@
         INFOPLIST_KEY_UILaunchScreen_Generation = YES;
         INFOPLIST_KEY_UIApplicationSupportsMultipleScenes = NO;
         IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-        MARKETING_VERSION = 0.0.46;
-        CURRENT_PROJECT_VERSION = 46;
+        MARKETING_VERSION = 0.0.47;
+        CURRENT_PROJECT_VERSION = 47;
         PRODUCT_BUNDLE_IDENTIFIER = "org.androidruntime.dev";
         PRODUCT_NAME = "$(TARGET_NAME)";
         SWIFT_OBJC_BRIDGING_HEADER = App/RuntimeAppBackend.h;
