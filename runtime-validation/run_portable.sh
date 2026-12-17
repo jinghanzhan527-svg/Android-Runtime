@@ -27,4 +27,6 @@ sh runtime-android-images/tests/run.sh
 sh runtime-android-images/tests/run-virt.sh
 sh runtime-app/tests/run.sh
 bash runtime-validation/tests/run.sh
-echo 'PASS: portable v0.0.39–v0.0.45 suites and validation tooling'
+sh runtime-display/tests/run.sh
+python3 runtime-device/tests/test_device.py
+echo 'PASS: portable v0.0.39–v0.0.47 suites and validation tooling'
