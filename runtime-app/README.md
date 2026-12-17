@@ -1,10 +1,14 @@
-# Android Runtime App · v0.0.43
+# Android Runtime App · v0.0.44
 
 First integrated SwiftUI iPad app shell in the repository, connecting the
 actual v0.0.39 storage, v0.0.40 profile/planner, v0.0.41 lifecycle and
 v0.0.42 diagnostics packages.
 
 ## App functionality (source; Xcode validation still pending)
+
+- v0.0.44 adds the Android Images library in the sidebar: import, catalog,
+  digest verification and removal of private copies. It remains separate
+  from boot profiles; these partition files are not yet attached to VMs.
 
 - Private, persistent profile and QCOW2 disk catalog.
 - Create/edit test VM configuration, select ARM64 ELF or ARM64 Linux Image
