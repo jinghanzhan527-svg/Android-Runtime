@@ -1,0 +1,546 @@
+name: Runtime QEMU ARM64 regression and Linux userspace v0.0.37
+on:
+  workflow_dispatch:
+    inputs:
+      integration_run_id:
+        description: Successful v0.0.35 native-thread VM lifecycle run
+        type: string
+        required: true
+        default: '49991070114'
+      test_linux:
+        description: Also boot Linux after the bare-metal regression (one simulator boot)
+        type: boolean
+        required: true
+        default: true
+      backup_release_tag:
+        description: Optional private release tag containing the exact backup ZIP after Actions artifact expiration
+        type: string
+        required: false
+        default: ''
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: runtime-qemu-linux-userspace
+  cancel-in-progress: false
+jobs:
+  guest:
+    runs-on: macos-26-intel
+    timeout-minutes: 14
+    steps:
+      - name: Check runner and simulator SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p output work/integration
+          test "$(uname -m)" = x86_64
+          xcodebuild -version | tee output/sdk-info.txt
+          xcrun --sdk iphonesimulator --show-sdk-version | tee -a output/sdk-info.txt
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.backup_release_tag == '' }}
+        with:
+          name: qemu-ios-vm-init-v0.0.35-report
+          run-id: ${{ inputs.integration_run_id }}
+          github-token: ${{ github.token }}
+          path: work/integration
+      - name: Restore exact private release backup if requested
+        if: ${{ inputs.backup_release_tag != '' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BACKUP_TAG: ${{ inputs.backup_release_tag }}
+        run: |
+          set -euxo pipefail
+          gh release download "$BACKUP_TAG" --pattern android-runtime-v0.0.35-successful-build.zip --dir work
+          echo '97b4affc463bde4f0b9907b518582f85597f430fcb590a260120990b2bd0159c  work/android-runtime-v0.0.35-successful-build.zip' | shasum -a 256 -c
+          unzip -q work/android-runtime-v0.0.35-successful-build.zip -d work/integration
+      - name: Reuse the successful prebuilt TCI framework (no QEMU rebuild)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          grep -Fx 'PASS: paused ARM64 VM lifecycle on simulator (pthread)' work/integration/integration-results.txt
+          grep -Fx 'MODE=pthread' work/integration/runtime-results.txt
+          grep -Fx 'VM_PROBE_RESULT=0' work/integration/runtime-results.txt
+          mkdir -p output/provenance
+          cp work/integration/integration-results.txt output/provenance/v0.0.35-integration-results.txt
+          cp work/integration/runtime-results.txt output/provenance/v0.0.35-runtime-results.txt
+          cp work/integration/vm-stages.txt output/provenance/v0.0.35-vm-stages.txt
+          tar -xzf work/integration/RuntimeCoreProbe-app.tar.gz -C work
+          APP="$PWD/work/RuntimeGuestProbe.app"
+          mkdir -p "$APP/Frameworks"
+          cp -R work/RuntimeCoreProbe.app/Frameworks/RuntimeQEMU.framework "$APP/Frameworks/"
+          FW="$APP/Frameworks/RuntimeQEMU.framework/RuntimeQEMU"
+          test "$(lipo -archs "$FW")" = x86_64
+          echo "05abfdf61775190f143ba07840193449c8881b0e7e4b622c4d58473e95d56440  $FW" | shasum -a 256 -c
+          xcrun vtool -show-build "$FW" | tee output/framework-platform.txt
+          grep -E 'platform[[:space:]]+IOSSIMULATOR$' output/framework-platform.txt
+          xcrun nm -gU "$FW" > output/framework-symbols.txt
+          for fn in qemu_init qemu_main_loop qemu_cleanup vm_start runstate_is_running bql_unlock replay_mutex_unlock rcu_register_thread rcu_unregister_thread timer_init_full timer_mod_ns timer_del timer_deinit qemu_clock_get_ns qemu_system_shutdown_request; do
+            grep -E "(^|[[:space:]])_$fn$" output/framework-symbols.txt
+          done
+          echo 'PASS: exact v0.0.35 simulator framework reused without rebuilding QEMU' | tee output/integration-results.txt
+      - name: Generate a minimal ELF64 ARM64 guest
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cat > output/make-guest.py <<'PY'
+          import struct
+          from pathlib import Path
+
+          # AArch64 virt: RAM starts at 0x40000000; PL011 UART at 0x09000000.
+          # The guest checks an addition, writes the result via the virtual
+          # UART, then asks the virtual PSCI firmware to shut down.
+          entry = 0x40080000
+          code = []
+          def emit(word):
+              assert 0 <= word <= 0xffffffff
+              code.append(word)
+          def movz_w(rd, value):
+              emit(0x52800000 | (value << 5) | rd)
+          def serial(text):
+              for byte in text.encode("ascii"):
+                  movz_w(0, byte)
+                  emit(0xB9000020)  # str w0, [x1]
+          def poweroff():
+              emit(0xD2800100)  # movz x0, #8
+              emit(0xF2B08000)  # movk x0, #0x8400, lsl #16
+              emit(0xD4000002)  # hvc #0 (PSCI SYSTEM_OFF)
+              emit(0xD503205F)  # wfe, if shutdown unexpectedly returns
+              emit(0x14000000)  # b .
+          emit(0xD2A12001)  # movz x1, #0x0900, lsl #16
+          movz_w(0, 0x301)  # UART enable, TX enable, RX enable
+          emit(0xB9003020)  # str w0, [x1, #0x30]
+          movz_w(2, 19)
+          emit(0x11000000 | (23 << 10) | (2 << 5) | 2)  # add w2, w2, #23
+          emit(0x7100001F | (42 << 10) | (2 << 5))  # cmp w2, #42
+          branch = len(code)
+          emit(0)
+          serial("RUNTIME_ARM64_TCI_OK\n")
+          poweroff()
+          fail = len(code)
+          serial("RUNTIME_ARM64_TCI_FAIL\n")
+          poweroff()
+          code[branch] = 0x54000001 | (((fail - branch) & 0x7ffff) << 5)  # b.ne fail
+          raw = struct.pack("<" + "I" * len(code), *code)
+          ident = b"\x7fELF" + bytes([2, 1, 1, 0]) + bytes(8)
+          hdr = struct.pack("<16sHHIQQQIHHHHHH", ident, 2, 183, 1, entry, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+          ph = struct.pack("<IIQQQQQQ", 1, 5, 0x1000, entry, entry, len(raw), len(raw), 0x1000)
+          elf = hdr + ph + bytes(0x1000-len(hdr)-len(ph)) + raw
+          Path("work/RuntimeGuestProbe.app/guest.elf").write_bytes(elf)
+          Path("output/guest.elf").write_bytes(elf)
+          assert len(elf) == 4096 + len(raw)
+          print(f"Guest ELF64: entry={entry:#x}, {len(code)} instructions, {len(elf)} bytes")
+          PY
+          python3 output/make-guest.py | tee output/guest-info.txt
+      - name: Prepare versioned Alpine ARM64 kernel and minimal initramfs
+        if: ${{ inputs.test_linux }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p work/alpine
+          BASE=https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64
+          ISO=alpine-virt-3.23.8-aarch64.iso
+          ROOT=alpine-minirootfs-3.23.8-aarch64.tar.gz
+          for f in "$ISO" "$ROOT"; do
+            curl --fail --location --proto '=https' --retry 1 --max-time 90 "$BASE/$f.sha256" -o "work/alpine/$f.sha256"
+            curl --fail --location --proto '=https' --retry 1 --max-time 90 "$BASE/$f" -o "work/alpine/$f"
+            (cd work/alpine && shasum -a 256 -c "$f.sha256")
+          done
+          cp work/alpine/*.sha256 output/
+          printf '%s\n' "$BASE/$ISO" "$BASE/$ROOT" > output/linux-sources.txt
+          tar -tf "work/alpine/$ISO" > output/alpine-iso-entries.txt
+          KERNEL=$(awk '/(^|\/)boot\/vmlinuz-virt$/ {print}' output/alpine-iso-entries.txt)
+          test -n "$KERNEL"
+          tar -xOf "work/alpine/$ISO" "$KERNEL" > work/alpine/vmlinuz
+          cat > output/prepare-linux.py <<'PYTHON'
+          import gzip, io, stat, struct, tarfile
+          from pathlib import Path
+
+          app = Path("work/RuntimeGuestProbe.app")
+          image = Path("work/alpine/vmlinuz").read_bytes()
+          if image.startswith(b"\x1f\x8b"):
+              image = gzip.decompress(image)
+          assert image[56:60] == b"ARM\x64", "Not an ARM64 Linux Image"
+          (app / "linux.Image").write_bytes(image)
+
+          # Read only specific known files; never unpack arbitrary archive paths.
+          with tarfile.open("work/alpine/alpine-minirootfs-3.23.8-aarch64.tar.gz") as root:
+              entries = {m.name.removeprefix("./").lstrip("/"): m for m in root.getmembers()}
+              def get_file(name):
+                  with root.extractfile(entries[name]) as f:
+                      return f.read()
+              busybox = get_file("bin/busybox")
+              musl = get_file("lib/ld-musl-aarch64.so.1")
+          for binary in (busybox, musl):
+              assert binary[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", binary, 18)[0] == 183
+          # Keep PID 1 alive on failure; the host's bounded watchdog will stop it.
+          init = b"""#!/bin/busybox sh
+          B=/bin/busybox
+          fail() {
+              echo RUNTIME_LINUX_USERSPACE_FAIL
+              while :; do "$B" sleep 1; done
+          }
+          [ "$$" = 1 ] || fail
+          "$B" mount -t proc proc /proc || fail
+          [ "$("$B" uname -m)" = aarch64 ] || fail
+          "$B" cat /proc/version || fail
+          echo RUNTIME_LINUX_USERSPACE_OK
+          "$B" sync
+          exec "$B" poweroff -f
+          """
+          # newc cpio, with a real console device for Linux PID 1.
+          archive = io.BytesIO()
+          ino = 0
+          def add(name, mode, data=b"", rmaj=0, rmin=0):
+              global ino
+              ino += 1
+              path = name.encode() + b"\0"
+              values = [ino, mode, 0, 0, 2 if stat.S_ISDIR(mode) else 1, 0,
+                        len(data), 0, 0, rmaj, rmin, len(path), 0]
+              archive.write(b"070701" + b"".join(f"{v:08x}".encode() for v in values))
+              archive.write(path)
+              archive.write(b"\0" * (-archive.tell() % 4))
+              archive.write(data)
+              archive.write(b"\0" * (-archive.tell() % 4))
+          for name in ("bin", "lib", "dev", "proc"):
+              add(name, stat.S_IFDIR | 0o755)
+          add("dev/console", stat.S_IFCHR | 0o600, rmaj=5, rmin=1)
+          add("dev/null", stat.S_IFCHR | 0o666, rmaj=1, rmin=3)
+          add("bin/busybox", stat.S_IFREG | 0o755, busybox)
+          add("lib/ld-musl-aarch64.so.1", stat.S_IFREG | 0o755, musl)
+          add("lib/libc.musl-aarch64.so.1", stat.S_IFREG | 0o755, musl)
+          add("init", stat.S_IFREG | 0o755, init)
+          add("TRAILER!!!", 0)
+          data = archive.getvalue()
+          (app / "linux-initramfs.cpio.gz").write_bytes(gzip.compress(data, mtime=0))
+          Path("output/linux-init.sh").write_bytes(init)
+          print("ARM64 Image bytes:", len(image), "initramfs bytes:", len(data))
+          PYTHON
+          python3 output/prepare-linux.py | tee output/linux-preparation.txt
+          shasum -a 256 work/RuntimeGuestProbe.app/linux.Image work/RuntimeGuestProbe.app/linux-initramfs.cpio.gz | tee output/linux-input-sha256.txt
+      - name: Compile one probe app for both guest tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          APP="$PWD/work/RuntimeGuestProbe.app"
+          cat > output/GuestProbe.h <<'C'
+          #ifndef GUEST_PROBE_H
+          #define GUEST_PROBE_H
+          int runtime_guest_probe(const char *executable, const char *elf, const char *initrd, const char *serial, const char *stages);
+          #endif
+          C
+          cat > output/GuestProbe.c <<'C'
+          #include "GuestProbe.h"
+          #include <pthread.h>
+          #include <stdbool.h>
+          #include <stdint.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+
+          /* The private C ABI is pinned to the hash-checked QEMU 10.2.0
+           * simulator build. Do not use with another framework revision.
+           */
+          extern void qemu_init(int argc, char **argv);
+          extern int qemu_main_loop(void);
+          extern void qemu_cleanup(int status);
+          extern void vm_start(void);
+          extern bool runstate_is_running(void);
+          extern void bql_unlock(void);
+          extern void replay_mutex_unlock(void);
+          extern void rcu_register_thread(void);
+          extern void rcu_unregister_thread(void);
+          extern void qemu_system_shutdown_request(int reason);
+
+          typedef struct ProbeTimer {
+              int64_t expire_time;
+              void *timer_list;
+              void (*cb)(void *);
+              void *opaque;
+              struct ProbeTimer *next;
+              int attributes;
+              int scale;
+          } ProbeTimer;
+          _Static_assert(sizeof(ProbeTimer) == 48, "Unexpected timer ABI");
+          extern void timer_init_full(ProbeTimer *, void *, int, int, int, void (*)(void *), void *);
+          extern void timer_mod_ns(ProbeTimer *, int64_t);
+          extern void timer_del(ProbeTimer *);
+          extern void timer_deinit(ProbeTimer *);
+          extern int64_t qemu_clock_get_ns(int);
+          enum { CLOCK_REALTIME_QEMU = 0, HOST_QMP_QUIT_QEMU = 2 };
+
+          typedef struct GuestArgs {
+              const char *executable, *elf, *initrd, *serial, *stages;
+              int result;
+          } GuestArgs;
+          typedef struct Watchdog {
+              bool fired;
+              FILE *log;
+          } Watchdog;
+          static pthread_mutex_t once_lock = PTHREAD_MUTEX_INITIALIZER;
+          static bool attempted;
+          static void stage(FILE *out, const char *text) {
+              fprintf(out, "%s\n", text);
+              fflush(out);
+              fprintf(stderr, "RuntimeGuestProbe: %s\n", text);
+              fflush(stderr);
+          }
+          static void watchdog_fire(void *opaque) {
+              Watchdog *w = opaque;
+              w->fired = true;
+              stage(w->log, "FAIL: guest watchdog deadline reached");
+              qemu_system_shutdown_request(HOST_QMP_QUIT_QEMU);
+          }
+          static bool correct_serial(const char *path, bool linux_boot) {
+              FILE *f = fopen(path, "r");
+              if (!f) return false;
+              char buf[4096];
+              bool ok = false, failed = false;
+              if (!linux_boot) {
+                  ok = fgets(buf, sizeof(buf), f) &&
+                      strcmp(buf, "RUNTIME_ARM64_TCI_OK\n") == 0 && fgetc(f) == EOF;
+              } else {
+                  while (fgets(buf, sizeof(buf), f)) {
+                      buf[strcspn(buf, "\r\n")] = 0;
+                      if (!strcmp(buf, "RUNTIME_LINUX_USERSPACE_OK")) ok = true;
+                      if (strstr(buf, "RUNTIME_LINUX_USERSPACE_FAIL") ||
+                          strstr(buf, "Kernel panic")) failed = true;
+                  }
+              }
+              fclose(f);
+              return ok && !failed;
+          }
+          static void *worker(void *opaque) {
+              GuestArgs *a = opaque;
+              FILE *log = fopen(a->stages, "w");
+              if (!log) { a->result = 10; return NULL; }
+              setvbuf(log, NULL, _IONBF, 0);
+              stage(log, "BEGIN: native pthread guest probe");
+              /* Keep mutable arguments alive for QEMU's process-lifetime state. */
+              char *serial_opt = malloc(strlen(a->serial) + 6);
+              if (!serial_opt) { fclose(log); a->result = 11; return NULL; }
+              sprintf(serial_opt, "file:%s", a->serial);
+              bool linux_boot = a->initrd && a->initrd[0];
+              stage(log, linux_boot ? "MODE=linux" : "MODE=bare-metal");
+              char *argv[64] = {
+                  strdup(a->executable), "-no-user-config", "-machine",
+                  "virt,secure=off,virtualization=off",
+                  "-accel", "tcg,thread=single,tb-size=16",
+                  "-cpu", "cortex-a57", "-m", linux_boot ? "512M" : "128M", "-smp", "1",
+                  "-nodefaults", "-display", "none", "-serial", serial_opt,
+                  "-monitor", "none", "-nic", "none", "-kernel", strdup(a->elf),
+                  "-S", NULL
+              };
+              int argc = 0;
+              while (argv[argc]) argc++;
+              if (linux_boot) {
+                  argv[argc++] = "-initrd";
+                  argv[argc++] = strdup(a->initrd);
+                  argv[argc++] = "-append";
+                  argv[argc++] = "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init nokaslr loglevel=5";
+              }
+              argv[argc] = NULL;
+              rcu_register_thread();
+              stage(log, "STAGE: qemu_init");
+              qemu_init(argc, argv);
+              stage(log, "PASS: qemu_init returned");
+              bool paused = !runstate_is_running();
+              fprintf(log, "INITIAL_PAUSED=%d\n", (int)paused);
+              Watchdog watchdog = { false, log };
+              ProbeTimer timer = {0};
+              timer_init_full(&timer, NULL, CLOCK_REALTIME_QEMU, 1, 0, watchdog_fire, &watchdog);
+              timer_mod_ns(&timer, qemu_clock_get_ns(CLOCK_REALTIME_QEMU) + (linux_boot ? INT64_C(75000000000) : INT64_C(8000000000)));
+              stage(log, "STAGE: vm_start");
+              vm_start();
+              int status = qemu_main_loop();
+              /* A successful guest shutdown precedes the watchdog deadline.
+               * Deinitialization requires the pending timer to be removed.
+               */
+              timer_del(&timer);
+              timer_deinit(&timer);
+              fprintf(log, "LOOP_STATUS=%d\nWATCHDOG_FIRED=%d\n", status, (int)watchdog.fired);
+              qemu_cleanup(status);
+              bql_unlock();
+              replay_mutex_unlock();
+              rcu_unregister_thread();
+              stage(log, "PASS: qemu_cleanup returned");
+              bool serial_ok = correct_serial(a->serial, linux_boot);
+              fprintf(log, "SERIAL_OK=%d\n", (int)serial_ok);
+              bool passed = paused && status == 0 && !watchdog.fired && serial_ok;
+              stage(log, passed ? (linux_boot ? "PASS: ARM64 Linux PID 1, procfs, UART and shutdown"
+                                             : "PASS: ARM64 guest executed arithmetic, UART and PSCI shutdown")
+                                : "FAIL: ARM64 guest invariant");
+              fclose(log);
+              a->result = passed ? 0 : 1;
+              return NULL;
+          }
+          int runtime_guest_probe(const char *exe, const char *elf, const char *initrd, const char *serial, const char *stages) {
+              if (!exe || !elf || !serial || !stages) return 2;
+              pthread_mutex_lock(&once_lock);
+              bool already = attempted;
+              attempted = true;
+              pthread_mutex_unlock(&once_lock);
+              if (already) return 3;
+              GuestArgs args = { exe, elf, initrd, serial, stages, 4 };
+              pthread_t thread;
+              if (pthread_create(&thread, NULL, worker, &args)) return 5;
+              if (pthread_join(thread, NULL)) abort();
+              return args.result;
+          }
+          C
+          cat > output/RuntimeGuestProbe.swift <<'SWIFT'
+          import SwiftUI
+          import Foundation
+          import RuntimeQEMU
+
+          @main struct RuntimeGuestProbe: App {
+              var body: some Scene { WindowGroup { ProbeView() } }
+          }
+          struct ProbeView: View {
+              @State private var status = "Starting ARM64 test…"
+              @State private var started = false
+              var body: some View {
+                  VStack(alignment: .leading, spacing: 16) {
+                      Text("ARM64 Guest Probe").font(.title)
+                      Text(status).font(.system(.body, design: .monospaced))
+                      Text("ARM64 regression / Linux userspace probe. Not Android.").foregroundStyle(.secondary)
+                  }.padding().task { await run() }
+              }
+              @MainActor private func run() async {
+                  guard !started else { return }
+                  started = true
+                  do {
+                      let dir = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                      let linuxBoot = ProcessInfo.processInfo.arguments.contains("--linux")
+                      let prefix = linuxBoot ? "linux" : "guest"
+                      let reportURL = dir.appendingPathComponent(prefix + "-results.txt")
+                      let initrd = linuxBoot ? Bundle.main.url(forResource: "linux-initramfs", withExtension: "cpio.gz")?.path : ""
+                      guard runtime_qemu_abi_version() == 1, runtime_qemu_is_tci() == 1,
+                            let exe = Bundle.main.executableURL?.path,
+                            let initrd,
+                            let elf = (linuxBoot ? Bundle.main.url(forResource: "linux", withExtension: "Image") : Bundle.main.url(forResource: "guest", withExtension: "elf"))?.path else {
+                          status = "FAIL: ABI or guest resource"
+                          try status.write(to: reportURL, atomically: true, encoding: .utf8)
+                          return
+                      }
+                      let serial = dir.appendingPathComponent(prefix + "-serial.txt").path
+                      let stages = dir.appendingPathComponent(prefix + "-stages.txt").path
+                      let result = await Task.detached(priority: .userInitiated) {
+                          exe.withCString { e in
+                              elf.withCString { g in
+                                  serial.withCString { s in
+                                      stages.withCString { t in initrd.withCString { i in runtime_guest_probe(e, g, i, s, t) } }
+                                  }
+                              }
+                          }
+                      }.value
+                      let report = "ABI=1\nTCI=1\nRESULT=\(result)\n" +
+                          (result == 0 ? "PASS: native guest probe\n" : "FAIL: native guest probe\n")
+                      try report.write(to: reportURL, atomically: true, encoding: .utf8)
+                      status = report
+                  } catch { status = "FAIL: \(error)" }
+              }
+          }
+          SWIFT
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          app=Path("work/RuntimeGuestProbe.app")
+          with (app/"Info.plist").open("wb") as f:
+              plistlib.dump(dict(CFBundleIdentifier="org.runtimelab.guestprobe",CFBundleExecutable="RuntimeGuestProbe",CFBundleName="Runtime Guest Probe",CFBundlePackageType="APPL",CFBundleShortVersionString="0.0.37",CFBundleVersion="37",CFBundleSupportedPlatforms=["iPhoneSimulator"],MinimumOSVersion="17.0",UIDeviceFamily=[2],UILaunchScreen={}),f)
+          PY
+          SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          xcrun --sdk iphonesimulator clang -target x86_64-apple-ios17.0-simulator -isysroot "$SDK" -std=gnu11 -O2 -Werror=implicit-function-declaration -c output/GuestProbe.c -o work/GuestProbe.o
+          xcrun --sdk iphonesimulator swiftc -parse-as-library -target x86_64-apple-ios17.0-simulator -sdk "$SDK" -F "$APP/Frameworks" -framework RuntimeQEMU -import-objc-header output/GuestProbe.h -Xlinker -rpath -Xlinker '@executable_path/Frameworks' output/RuntimeGuestProbe.swift work/GuestProbe.o -o "$APP/RuntimeGuestProbe"
+          xcrun vtool -show-build "$APP/RuntimeGuestProbe" | tee output/app-platform.txt
+          grep -E 'platform[[:space:]]+IOSSIMULATOR$' output/app-platform.txt
+          otool -L "$APP/RuntimeGuestProbe" | tee output/app-linkage.txt
+          grep -F '@rpath/RuntimeQEMU.framework/RuntimeQEMU' output/app-linkage.txt
+          codesign --force --sign - "$APP/Frameworks/RuntimeQEMU.framework"
+          codesign --force --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          echo 'PASS: small guest probe compiled and linked against reused framework' | tee -a output/integration-results.txt
+      - name: Boot one iPad simulator and run separate guest processes
+        timeout-minutes: 7
+        env:
+          TEST_LINUX: ${{ inputs.test_linux }}
+        shell: bash
+        run: |
+          set -euxo pipefail
+          xcrun simctl list devices available -j > output/simulator-devices.json
+          python3 - <<'PY' > work/udid
+          import json,re
+          candidates=[]
+          for runtime, devices in json.load(open("output/simulator-devices.json"))["devices"].items():
+              if ".iOS-" not in runtime: continue
+              version=tuple(map(int,re.findall(r"\d+",runtime.split(".iOS-")[-1])))
+              for d in devices:
+                  if d.get("isAvailable") and d["name"].startswith("iPad"):
+                      candidates.append((version,d["name"],d["udid"]))
+          if not candidates: raise SystemExit("No available iPad simulator")
+          print(max(candidates)[2])
+          PY
+          UDID=$(cat work/udid)
+          BUNDLE=org.runtimelab.guestprobe
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$PWD/work/RuntimeGuestProbe.app"
+          DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
+          run_probe() {
+            local prefix="$1" polls="$2"
+            shift 2
+            rm -f "$DATA/Documents/$prefix-results.txt" "$DATA/Documents/$prefix-stages.txt" "$DATA/Documents/$prefix-serial.txt"
+            xcrun simctl launch --terminate-running-process --stdout="$PWD/output/$prefix-stdout.txt" --stderr="$PWD/output/$prefix-stderr.txt" "$UDID" "$BUNDLE" "$@" | tee "output/$prefix-launch.txt"
+            for i in $(seq 1 "$polls"); do
+              if [ -s "$DATA/Documents/$prefix-results.txt" ]; then break; fi
+              sleep 2
+            done
+            for suffix in results stages serial; do
+              f="$prefix-$suffix.txt"
+              if [ -s "$DATA/Documents/$f" ]; then cp "$DATA/Documents/$f" "output/$f"; cat "output/$f"; fi
+            done
+            xcrun simctl io "$UDID" screenshot "output/$prefix-screen.png" || true
+            grep -Fx 'RESULT=0' "output/$prefix-results.txt"
+            grep -Fx 'INITIAL_PAUSED=1' "output/$prefix-stages.txt"
+            grep -Fx 'LOOP_STATUS=0' "output/$prefix-stages.txt"
+            grep -Fx 'WATCHDOG_FIRED=0' "output/$prefix-stages.txt"
+            grep -Fx 'SERIAL_OK=1' "output/$prefix-stages.txt"
+            grep -Fx 'PASS: qemu_cleanup returned' "output/$prefix-stages.txt"
+          }
+          run_probe guest 15
+          grep -Fx 'RUNTIME_ARM64_TCI_OK' output/guest-serial.txt
+          grep -Fx 'PASS: ARM64 guest executed arithmetic, UART and PSCI shutdown' output/guest-stages.txt
+          echo 'PASS: bare-metal regression and v0.0.36 cleanup fix' | tee -a output/integration-results.txt
+          if [ "$TEST_LINUX" = true ]; then
+            xcrun simctl terminate "$UDID" "$BUNDLE" || true
+            run_probe linux 50 --linux
+            grep -Fx 'MODE=linux' output/linux-stages.txt
+            grep -Fx 'PASS: ARM64 Linux PID 1, procfs, UART and shutdown' output/linux-stages.txt
+            tr -d '\r' < output/linux-serial.txt > output/linux-serial-normalized.txt
+            grep -Fx 'RUNTIME_LINUX_USERSPACE_OK' output/linux-serial-normalized.txt
+            echo 'PASS: Linux ARM64 kernel reached userspace and powered off' | tee -a output/integration-results.txt
+          else
+            echo 'SKIPPED: Linux test disabled by workflow input' | tee -a output/integration-results.txt
+          fi
+          echo 'NOTE: Intel iPad simulator only; no Android, real iPad, graphical boot or in-process VM restart verified.' | tee -a output/integration-results.txt
+      - name: Collect logs and shut down simulator
+        if: always()
+        shell: bash
+        run: |
+          if [ -s work/udid ]; then
+            UDID=$(cat work/udid)
+            DATA=$(xcrun simctl get_app_container "$UDID" org.runtimelab.guestprobe data 2>/dev/null || true)
+            for f in guest-results.txt guest-stages.txt guest-serial.txt linux-results.txt linux-stages.txt linux-serial.txt; do
+              if [ -n "$DATA" ] && [ -s "$DATA/Documents/$f" ]; then cp "$DATA/Documents/$f" "output/$f"; fi
+            done
+            xcrun simctl spawn "$UDID" log show --last 5m --predicate 'process == "RuntimeGuestProbe"' > output/simulator-app-log.txt 2>&1 || true
+            xcrun simctl shutdown "$UDID" || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-ios-linux-userspace-v0.0.37-report
+          path: output/
+          retention-days: 14
+
