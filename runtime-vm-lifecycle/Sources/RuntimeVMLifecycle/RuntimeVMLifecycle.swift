@@ -55,7 +55,7 @@ public final class RuntimeVMSession: @unchecked Sendable {
 
     /// Backend is supplied by the app's linked QEMU adapter.
     /// No UI thread invokes QEMU. No automatic restart or force-stop.
-    public func start(_ launch: VMPreparedLaunch, backend: @escaping NativeVMBackend) throws {
+    public func start(_ launch: any RuntimeLaunchArguments, backend: @escaping NativeVMBackend) throws {
         let rc = rvl_begin(session)
         guard rc == 0 else { throw VMLifecycleError.rejected(rc) }
         queue.async { [self, launch] in
