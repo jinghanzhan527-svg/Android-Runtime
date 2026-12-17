@@ -241,3 +241,86 @@ tests cover the three supported build versions, hash/report mismatch, damaged
 CRC, unsafe names, signing data, permission and guest/Framework failures, and
 CLI exit status. Local Linux tests are not evidence of a Windows launcher or
 physical iPad run. An actual Mac build remains the next compile milestone.
+
+
+## v0.0.52 — local Windows renewal readiness and reminders
+
+This tooling revision does not sign or install an App and does not perform
+automatic renewal itself. It only prepares for testing a permitted existing
+development signing workflow on the user's Windows PC and iPad. The first
+genuine IPA and physical ARM64 self-test are still required.
+
+AltStore Classic documents that AltServer must run on a computer on the same
+Wi-Fi network as the device (or via USB). With Background Refresh enabled,
+AltStore attempts periodic refresh; the device or AltStore UI must confirm
+whether refresh succeeded. Free Personal Team development provisioning expires
+after seven days. Neither a running process nor a calendar reminder proves
+that the iPad is connected or that a profile is valid.
+
+References:
+- https://faq.altstore.io/altstore-classic/altserver
+- https://faq.altstore.io/altstore-classic/your-altstore
+- https://developer.apple.com/help/account/basics/about-your-developer-account/
+
+### Local companion (Python 3.10+, standard library)
+
+Double-click `runtime-device/renewal-windows.cmd` for a small interactive menu,
+or use PowerShell from the repository root:
+
+```powershell
+py -3 runtime-device/renewal_assistant.py status
+```
+
+The companion looks for a process with the exact name AltServer.exe on Windows.
+This is a name-only signal, not authentication of the process, Wi-Fi discovery,
+an app installation check, or proof that AltServer can communicate with the iPad.
+No process is launched and no settings or firewall rules are modified.
+
+After you have actually installed the app via an authorized Apple development
+signing workflow, personally check the app's remaining-days display in your
+device's AltStore UI. Record only the value you observed, for example:
+
+```powershell
+py -3 runtime-device/renewal_assistant.py record --days 7 --confirmed
+py -3 runtime-device/renewal_assistant.py status --json
+```
+
+The command above is an example for an actual observed seven-day display,
+not a claim that signing or refresh already occurred. If the display is
+different, enter its observed value. Do not record a fictional success.
+
+The local JSON stores only schema, observation timestamp, displayed day count
+and source label. It is saved under the current user's LOCALAPPDATA in
+AndroidRuntime/renewal-v52.json. No passwords, certificates, pairing records,
+device identifiers, Apple account identifiers, tokens, or network addresses
+are collected. The companion makes no network requests, does not alter the
+IPA, and never marks signing or refresh as verified.
+
+Because a displayed number of days is not an exact authenticated expiry,
+the tool sets a conservative check-by time one day before the displayed
+duration, warns another 48 hours earlier, and treats a 0 or 1 day display
+as needing an immediate check. Clock inconsistencies are flagged rather
+than inventing a future estimate. All timestamps in CLI output are UTC.
+The observation is not automatically advanced; record a new device
+observation after each confirmed refresh.
+
+Optional local calendar reminder:
+
+```powershell
+py -3 runtime-device/renewal_assistant.py calendar android-runtime-renewal.ics
+```
+
+The ICS contains only a reminder to check the app, with an alert at the event
+time. It never imports itself, changes a calendar, or attempts signing. It
+refuses an already urgent date, a conflicting clock, and existing output.
+Calendar alert delivery depends on the user's calendar app and settings.
+
+### Verification scope
+
+Thirteen new portable test groups exercise missing or invalid observations,
+conservative dates, clock changes, user confirmation, process-name parsing,
+calendar output and rejection paths. No actual Windows machine, Apple account,
+physical iPad, real signature or wireless renewal has been tested. No Actions
+workflow is intentionally dispatched by this change. The essential next
+milestone remains the first real Mac cross-build and device validation; no
+new host utility can prove that milestone without a genuine build.
