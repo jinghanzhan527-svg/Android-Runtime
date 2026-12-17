@@ -24,7 +24,165 @@ concurrency:
   group: runtime-qemu-linux-userspace
   cancel-in-progress: false
 jobs:
+  prepare-linux:
+    if: ${{ inputs.test_linux }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install host-only image tools and reference QEMU
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libarchive-tools zstd lz4 lzop qemu-system-arm
+          qemu-system-aarch64 --version
+      - name: Prepare versioned Alpine ARM64 kernel and minimal initramfs
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p output work/alpine work/RuntimeGuestProbe.app
+          BASE=https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64
+          ISO=alpine-virt-3.23.8-aarch64.iso
+          ROOT=alpine-minirootfs-3.23.8-aarch64.tar.gz
+          # Pin the digests recorded in the successful download step of run 49998735643.
+          printf '%s  %s\n' a7a629b626a7bb9e72590b5ff37261aea99cf3fa5ddd395ca4681f15465a6f94 "$ISO" > "work/alpine/$ISO.sha256"
+          printf '%s  %s\n' 3f1bd6811370264cc363bb991ff15ac67621b239ea6e25ff2eb22af3d0641473 "$ROOT" > "work/alpine/$ROOT.sha256"
+          for f in "$ISO" "$ROOT"; do
+            curl --fail --location --proto '=https' --retry 1 --max-time 90 "$BASE/$f" -o "work/alpine/$f"
+            (cd work/alpine && shasum -a 256 -c "$f.sha256")
+          done
+          cp work/alpine/*.sha256 output/
+          printf '%s\n' "$BASE/$ISO" "$BASE/$ROOT" > output/linux-sources.txt
+          bsdtar -tf "work/alpine/$ISO" > output/alpine-iso-entries.txt
+          KERNEL=$(awk '/(^|\/)boot\/vmlinuz-virt$/ {print}' output/alpine-iso-entries.txt)
+          test -n "$KERNEL"
+          bsdtar -xOf "work/alpine/$ISO" "$KERNEL" > work/alpine/vmlinuz
+          cat > output/prepare-linux.py <<'PYTHON'
+          import bz2, gzip, io, lzma, stat, struct, subprocess, tarfile
+          from pathlib import Path
+
+          app = Path("work/RuntimeGuestProbe.app")
+          image = Path("work/alpine/vmlinuz").read_bytes()
+          def decode_image(blob):
+              print("Input size:", len(blob), "header:", blob[:64].hex(), flush=True)
+              if blob[56:60] == b"ARM\x64":
+                  return blob
+              if blob[:2] == b"MZ" and blob[4:8] == b"zimg":
+                  # Linux EFI zboot: little-endian offset and length, then codec.
+                  offset, size = struct.unpack_from("<II", blob, 8)
+                  codec = blob[24:56].split(b"\0", 1)[0].decode("ascii")
+                  assert 64 <= offset < len(blob) and 0 < size <= len(blob)-offset, "Malformed zboot payload bounds"
+                  blob = blob[offset:offset+size]
+                  print("EFI zboot:", codec, "offset", offset, "bytes", size, flush=True)
+              else:
+                  codec = next((c for magic,c in (
+                      (b"\x1f\x8b","gzip"),(b"\xfd7zXZ\x00","xz"),
+                      (b"\x28\xb5\x2f\xfd","zstd"),(b"\x04\x22\x4d\x18","lz4"),
+                      (b"\x02\x21\x4c\x18","lz4"),(b"BZh","bzip2")
+                  ) if blob.startswith(magic)), "")
+              if codec == "gzip":
+                  return gzip.decompress(blob)
+              if codec in ("xz", "lzma"):
+                  return lzma.decompress(blob)
+              if codec == "bzip2":
+                  return bz2.decompress(blob)
+              if codec in ("zstd", "lz4", "lzo"):
+                  cmd = {"zstd":["zstd","-q","-d","-c"],"lz4":["lz4","-q","-d","-c"],"lzo":["lzop","-d","-c"]}[codec]
+                  return subprocess.run(cmd, input=blob, check=True, stdout=subprocess.PIPE, timeout=60).stdout
+              raise ValueError(f"Unsupported Linux kernel codec: {codec!r}")
+          image = decode_image(image)
+          assert image[56:60] == b"ARM\x64", "Decoded payload is not an ARM64 Linux Image"
+          (app / "linux.Image").write_bytes(image)
+
+          # Read only specific known files; never unpack arbitrary archive paths.
+          with tarfile.open("work/alpine/alpine-minirootfs-3.23.8-aarch64.tar.gz") as root:
+              entries = {m.name.removeprefix("./").lstrip("/"): m for m in root.getmembers()}
+              def get_file(name):
+                  with root.extractfile(entries[name]) as f:
+                      return f.read()
+              busybox = get_file("bin/busybox")
+              musl = get_file("lib/ld-musl-aarch64.so.1")
+          for binary in (busybox, musl):
+              assert binary[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", binary, 18)[0] == 183
+          # Keep PID 1 alive on failure; the host's bounded watchdog will stop it.
+          init = b"""#!/bin/busybox sh
+          B=/bin/busybox
+          fail() {
+              echo RUNTIME_LINUX_USERSPACE_FAIL
+              while :; do "$B" sleep 1; done
+          }
+          [ "$$" = 1 ] || fail
+          "$B" mount -t proc proc /proc || fail
+          [ "$("$B" uname -m)" = aarch64 ] || fail
+          "$B" cat /proc/version || fail
+          echo RUNTIME_LINUX_USERSPACE_OK
+          "$B" sync
+          exec "$B" poweroff -f
+          """
+          # newc cpio, with a real console device for Linux PID 1.
+          archive = io.BytesIO()
+          ino = 0
+          def add(name, mode, data=b"", rmaj=0, rmin=0):
+              global ino
+              ino += 1
+              path = name.encode() + b"\0"
+              values = [ino, mode, 0, 0, 2 if stat.S_ISDIR(mode) else 1, 0,
+                        len(data), 0, 0, rmaj, rmin, len(path), 0]
+              archive.write(b"070701" + b"".join(f"{v:08x}".encode() for v in values))
+              archive.write(path)
+              archive.write(b"\0" * (-archive.tell() % 4))
+              archive.write(data)
+              archive.write(b"\0" * (-archive.tell() % 4))
+          for name in ("bin", "lib", "dev", "proc"):
+              add(name, stat.S_IFDIR | 0o755)
+          add("dev/console", stat.S_IFCHR | 0o600, rmaj=5, rmin=1)
+          add("dev/null", stat.S_IFCHR | 0o666, rmaj=1, rmin=3)
+          add("bin/busybox", stat.S_IFREG | 0o755, busybox)
+          add("lib/ld-musl-aarch64.so.1", stat.S_IFREG | 0o755, musl)
+          add("lib/libc.musl-aarch64.so.1", stat.S_IFREG | 0o755, musl)
+          add("init", stat.S_IFREG | 0o755, init)
+          add("TRAILER!!!", 0)
+          data = archive.getvalue()
+          (app / "linux-initramfs.cpio.gz").write_bytes(gzip.compress(data, mtime=0))
+          Path("output/linux-init.sh").write_bytes(init)
+          print("ARM64 Image bytes:", len(image), "initramfs bytes:", len(data))
+          PYTHON
+          python3 output/prepare-linux.py | tee output/linux-preparation.txt
+          shasum -a 256 work/RuntimeGuestProbe.app/linux.Image work/RuntimeGuestProbe.app/linux-initramfs.cpio.gz | tee output/linux-input-sha256.txt
+      - name: Prove the prepared Linux payload boots on reference QEMU
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euxo pipefail
+          timeout 90s qemu-system-aarch64 -no-user-config -machine virt,secure=off,virtualization=off -accel tcg,thread=single -cpu cortex-a57 -m 512M -smp 1 -nodefaults -display none -serial "file:$PWD/output/reference-serial.txt" -monitor none -nic none -kernel work/RuntimeGuestProbe.app/linux.Image -initrd work/RuntimeGuestProbe.app/linux-initramfs.cpio.gz -append 'console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init nokaslr loglevel=5'
+          tr -d '\r' < output/reference-serial.txt > output/reference-serial-normalized.txt
+          grep -Fx 'RUNTIME_LINUX_USERSPACE_OK' output/reference-serial-normalized.txt
+          if grep -E 'RUNTIME_LINUX_USERSPACE_FAIL|Kernel panic' output/reference-serial-normalized.txt; then exit 1; fi
+          echo 'PASS: Linux reached PID 1 and shut down on reference QEMU; iPad runtime not yet tested' | tee output/reference-results.txt
+      - name: Stage verified payload only
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p payload
+          cp work/RuntimeGuestProbe.app/linux.Image work/RuntimeGuestProbe.app/linux-initramfs.cpio.gz payload/
+          (cd payload && sha256sum linux.Image linux-initramfs.cpio.gz > SHA256SUMS)
+          cp output/reference-results.txt payload/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-verified-payload-v0.0.37
+          path: payload/
+          compression-level: 1
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-preflight-report-v0.0.37
+          path: output/
+          retention-days: 7
   guest:
+    needs: prepare-linux
+    if: ${{ !cancelled() && (needs.prepare-linux.result == 'success' || (!inputs.test_linux && needs.prepare-linux.result == 'skipped')) }}
     runs-on: macos-26-intel
     timeout-minutes: 14
     steps:
@@ -133,93 +291,21 @@ jobs:
           print(f"Guest ELF64: entry={entry:#x}, {len(code)} instructions, {len(elf)} bytes")
           PY
           python3 output/make-guest.py | tee output/guest-info.txt
-      - name: Prepare versioned Alpine ARM64 kernel and minimal initramfs
+      - uses: actions/download-artifact@v4
         if: ${{ inputs.test_linux }}
-        timeout-minutes: 3
+        with:
+          name: linux-verified-payload-v0.0.37
+          path: work/verified-linux
+      - name: Verify and install the Linux payload from the reference test
+        if: ${{ inputs.test_linux }}
         shell: bash
         run: |
           set -euxo pipefail
-          mkdir -p work/alpine
-          BASE=https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64
-          ISO=alpine-virt-3.23.8-aarch64.iso
-          ROOT=alpine-minirootfs-3.23.8-aarch64.tar.gz
-          for f in "$ISO" "$ROOT"; do
-            curl --fail --location --proto '=https' --retry 1 --max-time 90 "$BASE/$f.sha256" -o "work/alpine/$f.sha256"
-            curl --fail --location --proto '=https' --retry 1 --max-time 90 "$BASE/$f" -o "work/alpine/$f"
-            (cd work/alpine && shasum -a 256 -c "$f.sha256")
-          done
-          cp work/alpine/*.sha256 output/
-          printf '%s\n' "$BASE/$ISO" "$BASE/$ROOT" > output/linux-sources.txt
-          tar -tf "work/alpine/$ISO" > output/alpine-iso-entries.txt
-          KERNEL=$(awk '/(^|\/)boot\/vmlinuz-virt$/ {print}' output/alpine-iso-entries.txt)
-          test -n "$KERNEL"
-          tar -xOf "work/alpine/$ISO" "$KERNEL" > work/alpine/vmlinuz
-          cat > output/prepare-linux.py <<'PYTHON'
-          import gzip, io, stat, struct, tarfile
-          from pathlib import Path
-
-          app = Path("work/RuntimeGuestProbe.app")
-          image = Path("work/alpine/vmlinuz").read_bytes()
-          if image.startswith(b"\x1f\x8b"):
-              image = gzip.decompress(image)
-          assert image[56:60] == b"ARM\x64", "Not an ARM64 Linux Image"
-          (app / "linux.Image").write_bytes(image)
-
-          # Read only specific known files; never unpack arbitrary archive paths.
-          with tarfile.open("work/alpine/alpine-minirootfs-3.23.8-aarch64.tar.gz") as root:
-              entries = {m.name.removeprefix("./").lstrip("/"): m for m in root.getmembers()}
-              def get_file(name):
-                  with root.extractfile(entries[name]) as f:
-                      return f.read()
-              busybox = get_file("bin/busybox")
-              musl = get_file("lib/ld-musl-aarch64.so.1")
-          for binary in (busybox, musl):
-              assert binary[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", binary, 18)[0] == 183
-          # Keep PID 1 alive on failure; the host's bounded watchdog will stop it.
-          init = b"""#!/bin/busybox sh
-          B=/bin/busybox
-          fail() {
-              echo RUNTIME_LINUX_USERSPACE_FAIL
-              while :; do "$B" sleep 1; done
-          }
-          [ "$$" = 1 ] || fail
-          "$B" mount -t proc proc /proc || fail
-          [ "$("$B" uname -m)" = aarch64 ] || fail
-          "$B" cat /proc/version || fail
-          echo RUNTIME_LINUX_USERSPACE_OK
-          "$B" sync
-          exec "$B" poweroff -f
-          """
-          # newc cpio, with a real console device for Linux PID 1.
-          archive = io.BytesIO()
-          ino = 0
-          def add(name, mode, data=b"", rmaj=0, rmin=0):
-              global ino
-              ino += 1
-              path = name.encode() + b"\0"
-              values = [ino, mode, 0, 0, 2 if stat.S_ISDIR(mode) else 1, 0,
-                        len(data), 0, 0, rmaj, rmin, len(path), 0]
-              archive.write(b"070701" + b"".join(f"{v:08x}".encode() for v in values))
-              archive.write(path)
-              archive.write(b"\0" * (-archive.tell() % 4))
-              archive.write(data)
-              archive.write(b"\0" * (-archive.tell() % 4))
-          for name in ("bin", "lib", "dev", "proc"):
-              add(name, stat.S_IFDIR | 0o755)
-          add("dev/console", stat.S_IFCHR | 0o600, rmaj=5, rmin=1)
-          add("dev/null", stat.S_IFCHR | 0o666, rmaj=1, rmin=3)
-          add("bin/busybox", stat.S_IFREG | 0o755, busybox)
-          add("lib/ld-musl-aarch64.so.1", stat.S_IFREG | 0o755, musl)
-          add("lib/libc.musl-aarch64.so.1", stat.S_IFREG | 0o755, musl)
-          add("init", stat.S_IFREG | 0o755, init)
-          add("TRAILER!!!", 0)
-          data = archive.getvalue()
-          (app / "linux-initramfs.cpio.gz").write_bytes(gzip.compress(data, mtime=0))
-          Path("output/linux-init.sh").write_bytes(init)
-          print("ARM64 Image bytes:", len(image), "initramfs bytes:", len(data))
-          PYTHON
-          python3 output/prepare-linux.py | tee output/linux-preparation.txt
-          shasum -a 256 work/RuntimeGuestProbe.app/linux.Image work/RuntimeGuestProbe.app/linux-initramfs.cpio.gz | tee output/linux-input-sha256.txt
+          (cd work/verified-linux && shasum -a 256 -c SHA256SUMS)
+          grep -Fx 'PASS: Linux reached PID 1 and shut down on reference QEMU; iPad runtime not yet tested' work/verified-linux/reference-results.txt
+          cp work/verified-linux/linux.Image work/verified-linux/linux-initramfs.cpio.gz work/RuntimeGuestProbe.app/
+          cp work/verified-linux/SHA256SUMS output/linux-input-sha256.txt
+          cp work/verified-linux/reference-results.txt output/reference-results.txt
       - name: Compile one probe app for both guest tests
         shell: bash
         run: |
