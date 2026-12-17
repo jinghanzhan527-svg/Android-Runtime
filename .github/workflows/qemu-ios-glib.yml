@@ -1,4 +1,4 @@
-name: Runtime GLib core probe v0.0.24
+name: Runtime GLib core probe v0.0.25
 on:
   workflow_dispatch:
     inputs:
@@ -222,7 +222,8 @@ jobs:
           @end
           int main(int argc,char *argv[]){ @autoreleasepool { return UIApplicationMain(argc,argv,nil,NSStringFromClass([RuntimeDelegate class])); } }
           M
-          # Correct Darwin SDK feature detection: a linkable symbol is not enough.
+          # This workflow exclusively targets the public iOS 17+ SDK ABI.
+          # Prefer GLib's built-in pipe/fcntl implementation on both SDKs.
           python3 - "$SRC/meson.build" <<'PY'
           from pathlib import Path
           import sys
@@ -230,23 +231,17 @@ jobs:
           original = path.read_text()
           marker = "foreach f : functions\n  if cc.has_function(f)\n"
           replacement = """foreach f : functions
-            runtime_has_function = cc.has_function(f)
-            if f == 'pipe2' and host_system == 'darwin' and runtime_has_function
-              runtime_has_function = cc.compiles('''
-                #include <unistd.h>
-                int main(void) {
-                  int (*declared_pipe2)(int *, int) = pipe2;
-                  int fds[2];
-                  return declared_pipe2(fds, 0);
-                }
-              ''', args : ['-Werror=unguarded-availability-new'],
-                name : 'pipe2 declared and available in deployment SDK')
+            runtime_has_function = false
+            if f == 'pipe2'
+              message('Runtime iOS: using GLib pipe/fcntl fallback')
+            else
+              runtime_has_function = cc.has_function(f)
             endif
             if runtime_has_function
           """
           assert original.count(marker) == 1, "GLib source changed; inspect before patching"
           path.write_text(original.replace(marker, replacement, 1))
-          print("PASS: Darwin pipe2 feature check requires both link and header declaration")
+          print("PASS: iOS-only probe uses upstream GLib fallback for pipe2")
           PY
           cat >> "$SRC/meson.build" <<'MESON'
           
@@ -333,6 +328,15 @@ jobs:
               -Dman-pages=disabled -Ddtrace=disabled -Dsystemtap=disabled -Dsysprof=disabled \
               -Dnls=disabled -Dselinux=disabled -Dlibmount=disabled -Dxattr=false -Dlibelf=disabled \
               2>&1 | tee "output/$mode/configure.txt"
+            CONFIG="work/$mode/build/config.h"
+            test -f "$CONFIG"
+            cp "$CONFIG" "output/$mode/config.h"
+            grep -F 'Runtime iOS: using GLib pipe/fcntl fallback' "output/$mode/configure.txt"
+            if grep -Eq '^[[:space:]]*#[[:space:]]*define[[:space:]]+HAVE_PIPE2([[:space:]]|$)' "$CONFIG"; then
+              echo "ERROR: HAVE_PIPE2 unexpectedly defined in $mode config.h"
+              exit 1
+            fi
+            echo "PASS: $mode config.h does not enable HAVE_PIPE2" | tee "output/$mode/pipe2-check.txt"
             meson compile -C "work/$mode/build" -j 3 RuntimeGLib 2>&1 | tee "output/$mode/build.txt"
             for LIB in libglib-2.0.a libgobject-2.0.a libgmodule-2.0.a; do
               FOUND="$(find "work/$mode/build" -type f -name "$LIB" -print -quit)"
@@ -433,8 +437,8 @@ jobs:
                   "CFBundleDisplayName": "Runtime GLib",
                   "CFBundleExecutable": "RuntimeGLib",
                   "CFBundlePackageType": "APPL",
-                  "CFBundleVersion": "24",
-                  "CFBundleShortVersionString": "0.0.24",
+                  "CFBundleVersion": "25",
+                  "CFBundleShortVersionString": "0.0.25",
                   "CFBundleSupportedPlatforms": ["iPhoneSimulator"],
                   "MinimumOSVersion": "17.0",
                   "UIDeviceFamily": [1, 2],
@@ -477,6 +481,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qemu-ios-glib-v0.0.24-report
+          name: qemu-ios-glib-v0.0.25-report
           path: output/
           retention-days: 7
