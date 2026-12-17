@@ -1,0 +1,13 @@
+name: Runtime VM lifecycle v0.0.41 (portable tests)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test C lifecycle and sanitizers (mock backend)
+        run: sh runtime-vm-lifecycle/tests/run.sh
