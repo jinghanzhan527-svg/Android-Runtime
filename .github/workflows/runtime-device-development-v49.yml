@@ -1,0 +1,89 @@
+name: Runtime physical device development project v0.0.49
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Portable tests by default; reuse a built v48 device kit for Apple compilation"
+        required: true
+        type: choice
+        options:
+          - portable
+          - device-project
+        default: portable
+      link_kit_run_id:
+        description: "v48 run containing RuntimeQEMU-v0.0.48-arm64-device-link-kit.zip (device-project only)"
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: runtime-device-development-v49
+  cancel-in-progress: false
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash runtime-validation/run_portable.sh
+  preflight:
+    needs: portable
+    if: inputs.mode == 'device-project'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require existing run ID
+        env:
+          RUN_ID: ${{ inputs.link_kit_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-v48-device-linked-report
+          run-id: ${{ inputs.link_kit_run_id }}
+          github-token: ${{ github.token }}
+          path: work/input
+      - name: Verify kit and reproduce device project before Mac allocation
+        run: python3 runtime-device/prepare_device_project.py work/input/RuntimeQEMU-v0.0.48-arm64-device-link-kit.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-v49-verified-link-kit
+          path: work/input/RuntimeQEMU-v0.0.48-arm64-device-link-kit.zip
+          compression-level: 0
+          retention-days: 1
+  device:
+    needs: preflight
+    if: inputs.mode == 'device-project'
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-v49-verified-link-kit
+          path: work/input
+      - name: Generate device project and inspect Xcode target
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          python3 runtime-device/prepare_device_project.py work/input/RuntimeQEMU-v0.0.48-arm64-device-link-kit.zip
+          xcodebuild -list -project runtime-app/AndroidRuntimeDevice.xcodeproj | tee output/xcode-project.txt
+      - name: Compile and embed without signing or rebuilding QEMU
+        run: |
+          set -euo pipefail
+          xcodebuild -project runtime-app/AndroidRuntimeDevice.xcodeproj -scheme AndroidRuntimeDevice -configuration Debug \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/work/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee output/device-build.txt
+          APP="$PWD/work/build/Build/Products/Debug-iphoneos/AndroidRuntime.app"
+          python3 runtime-device/inspect_development_app.py "$APP" | tee output/device-report.json
+          ditto -c -k --keepParent "$APP" output/AndroidRuntime-v0.0.49-arm64-UNSIGNED-NOT-INSTALLABLE.app.zip
+          echo 'Xcode-built unsigned inspection artifact only. Authorized development signing and physical launch remain required.' > output/INSTALLATION-STATUS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-v49-device-development-report
+          path: output/
+          retention-days: 7

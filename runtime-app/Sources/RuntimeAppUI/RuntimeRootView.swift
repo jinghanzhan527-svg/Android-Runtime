@@ -17,6 +17,7 @@ import RuntimeDisplay
     @State private var showImages = false
     @State private var showAndroidBoot = false
     @State private var showDisplay = false
+    @State private var confirmDeviceProbe = false
 
     public init(model: RuntimeAppModel) {
         self.model = model
@@ -45,6 +46,13 @@ import RuntimeDisplay
                     }.disabled(model.imageCatalog == nil || model.busy)
                     if model.imageCatalog == nil {
                         Text("Image library unavailable").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if model.deviceProbeURL != nil {
+                    Section("Device test") {
+                        Button { confirmDeviceProbe = true } label: {
+                            Label("ARM64 self-test", systemImage: "checkmark.shield")
+                        }.disabled(!model.canStartProbe)
                     }
                 }
                 Section("Display") {
@@ -114,6 +122,12 @@ import RuntimeDisplay
             Button("Initialize VM") { Task { await model.start() } }
         } message: {
             Text("Use trusted boot assets only. This experimental in-process runtime can terminate the app if QEMU fails. Only one launch is allowed per app process.")
+        }
+        .alert("Run physical-device self-test?", isPresented: $confirmDeviceProbe) {
+            Button("Cancel", role: .cancel) {}
+            Button("Initialize test") { Task { await model.startDeviceProbe() } }
+        } message: {
+            Text("Runs a tiny bundled ARM64 program, not Android. Resume when paused. Experimental QEMU may terminate the app; only one VM launch is allowed per app process.")
         }
         .alert("Force stop?", isPresented: $confirmForce) {
             Button("Cancel", role: .cancel) {}
@@ -203,6 +217,15 @@ import RuntimeDisplay
             }.buttonStyle(.bordered).controlSize(.regular)
                 .labelStyle(.iconOnly)
                 .accessibilityElement(children: .contain)
+            if model.builtInProbe {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Physical-device ARM64 self-test").font(.headline)
+                    Text(model.probeOutcome).textSelection(.enabled)
+                    ShareLink(item: "Android Runtime device self-test: " + model.probeOutcome)
+                    Text("This test is not an Android boot.").font(.caption).foregroundStyle(.secondary)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                  .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
             if let vm = model.vm, vm.lastError != 0 {
                 notice("Runtime reported an error", "Code \(vm.lastError) · Exit \(vm.exitStatus)",
                        icon: "exclamationmark.triangle", tint: .red)
@@ -424,3 +447,4 @@ import RuntimeDisplay
         }.interactiveDismissDisabled(saving)
     }
 }
+

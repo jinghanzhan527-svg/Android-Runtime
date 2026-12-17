@@ -81,3 +81,57 @@ Portable v48 tests passed locally, including the consolidated C regression
 suite, exact backup restoration, wrong-platform checks against the actual v35
 simulator dylib, and synthetic link/load-path validation. macOS compilation
 and device installation have not yet been performed.
+
+## v0.0.49 — development installation and first device test
+
+This is a local Xcode project generator, not a signing service. It requires the
+trusted v48 physical-device link kit from the existing workflow report
+(`RuntimeQEMU-v0.0.48-arm64-device-link-kit.zip`). That kit is not yet produced
+or verified by an actual Mac build. The script checks the kit's binary
+checksums, source revision, framework report, device Mach-O types/platform,
+and framework install name; it does not independently authenticate the
+origin of a downloaded ZIP. Use only your own trusted build artifact.
+
+On an authorized Mac with Xcode installed, in a checkout of this repository:
+
+```sh
+python3 runtime-device/prepare_device_project.py /path/to/RuntimeQEMU-v0.0.48-arm64-device-link-kit.zip
+open runtime-app/AndroidRuntimeDevice.xcodeproj
+```
+
+The separate, generated Debug project points to the same Swift packages and
+App sources as the default project. It is arm64 iPhoneOS only, links the kit's
+adapter and framework, includes a copy-files phase for the framework with
+CodeSignOnCopy, and includes the original tiny ARM64 arithmetic guest.
+The existing project is untouched. Generated binary files and the development
+project are locally ignored; regeneration refuses to overwrite them.
+
+In Xcode, select your authorized development team in Signing & Capabilities
+(and an appropriate unique app bundle identifier if needed), select your
+authorized connected iPad as the run destination, and use the normal Xcode
+development build/run procedure. Xcode handles appropriate provisioning and
+signing; no keys or passwords are sent to the repository, and no entitlements
+for JIT or alternate signing are added. The physical app is not installed by
+this script. If you do not have an authorized Xcode/signing environment,
+that remains a separate requirement even when CI cross-compilation succeeds.
+
+### First launch
+
+1. Open Android Runtime normally: no guest runs automatically.
+2. Choose **Device test → ARM64 self-test**, then **Initialize test**.
+3. Once the VM is paused, select **Resume**. It runs only the bundled
+   digest-verified bare-metal guest, with 128 MiB, one vCPU, no disk/network.
+4. A PASS requires an exact guest serial success marker, no failure marker
+   or serial discontinuity/error, zero native exit/cleanup error, complete
+   log drain, and non-forced shutdown. A timeout/stall or force stop is
+   not a successful test. If stalled, normal debugging/force stop may be
+   required; do not repeatedly launch within the same process.
+5. The normal VM console and self-test outcome are visible in the App;
+   share the outcome or screenshot. Results are not Android boot evidence.
+
+The optional manual workflow `runtime-device-development-v49.yml` reuses an
+existing v48 kit, verifies it before allocating macOS, and builds an unsigned
+v49 App without rebuilding QEMU. No CI signing or installation is attempted.
+The full portable suite and synthetic project/packaging tests passed locally.
+The generated Xcode project, Swift UI, framework signing, real device boot and
+guest cleanup still require Apple/device validation.

@@ -32,6 +32,16 @@ v0.0.42 diagnostics packages.
   storage remain available but the VM start button is disabled. The default
   project does **not** contain an Android emulator binary or run QEMU.
 
+## v0.0.49 physical device development project
+
+An opt-in generated project embeds and links a verified v48 device kit and
+prepares normal Xcode development signing. On a real arm64 iPad with the
+bundled fixture, a user-confirmed ARM64 self-test uses the same one-shot VM
+lifecycle, displays serial evidence, and requires clean shutdown before
+reporting PASS. It does not boot Android. See runtime-device/README.md.
+This revision passed portable/structural tests only; Xcode and physical
+device validation remain pending.
+
 ## v0.0.48 linked device build preparation
 
 The separate manual device-linked workflow reuses the exact v35 device SDK,

@@ -1,0 +1,4 @@
+# Device development project and binary inputs are generated locally.
+AndroidRuntimeDevice.xcodeproj/
+.device-development/
+.device-stage-*/
