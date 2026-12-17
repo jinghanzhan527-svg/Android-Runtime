@@ -32,6 +32,14 @@ v0.0.42 diagnostics packages.
   storage remain available but the VM start button is disabled. The default
   project does **not** contain an Android emulator binary or run QEMU.
 
+## v0.0.48 linked device build preparation
+
+The separate manual device-linked workflow reuses the exact v35 device SDK,
+rebuilds a matching arm64 iPhoneOS TCI library, compiles the source-matched
+QEMU lifecycle adapter, and aims to cross-link the full App as build 48.
+The default project is still the unlinked v47 shell. No v48 Apple compilation,
+signing, launch or guest boot has been verified yet. See runtime-device.
+
 ## v0.0.47 device shell and display
 
 The manual runtime-device-shell-v47 workflow can compile an unsigned arm64
@@ -88,3 +96,4 @@ diagnostics rather than pretending a virtual Android graphical console
 is implemented. Android image and display integration are future work.
 
 Manual portable test: sh runtime-app/tests/run.sh
+

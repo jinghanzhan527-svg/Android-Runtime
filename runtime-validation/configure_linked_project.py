@@ -5,7 +5,9 @@ p=argparse.ArgumentParser()
 p.add_argument("project",type=pathlib.Path)
 p.add_argument("framework",type=pathlib.Path)
 p.add_argument("adapter",type=pathlib.Path)
-p.add_argument("--smoke",action="store_true")
+mode=p.add_mutually_exclusive_group()
+mode.add_argument("--smoke",action="store_true")
+mode.add_argument("--device",action="store_true")
 a=p.parse_args()
 fw=a.framework.resolve(); obj=a.adapter.resolve()
 if not (fw/"RuntimeQEMU.framework/RuntimeQEMU").is_file() or not obj.is_file():
@@ -27,4 +29,6 @@ settings={
 s=s.replace(needle,"\n        ".join(f"{key} = {json.dumps(value)};" for key,value in settings.items()),1)
 s=s.replace(macro,'GCC_PREPROCESSOR_DEFINITIONS = ("$(inherited)", "RUNTIME_QEMU_LINKED=1");',1)
 a.project.write_text(s)
-print("PASS: temporary Debug target linked to pinned simulator framework; Release untouched")
+platform="physical device" if a.device else "pinned simulator"
+print(f"PASS: temporary Debug target configured for {platform} framework; Release untouched")
+

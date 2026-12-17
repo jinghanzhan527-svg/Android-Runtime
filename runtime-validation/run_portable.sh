@@ -29,4 +29,6 @@ sh runtime-app/tests/run.sh
 bash runtime-validation/tests/run.sh
 sh runtime-display/tests/run.sh
 python3 runtime-device/tests/test_device.py
-echo 'PASS: portable v0.0.39–v0.0.47 suites and validation tooling'
+python3 runtime-device/tests/test_linked_device.py
+echo 'PASS: portable v0.0.39–v0.0.48 suites and validation tooling'
+

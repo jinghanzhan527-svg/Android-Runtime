@@ -1,0 +1,127 @@
+name: Runtime linked physical iPad App v0.0.48
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Linked device build consumes macOS minutes; portable is the safe default"
+        type: choice
+        required: true
+        default: portable
+        options:
+          - portable
+          - linked-device
+      integration_run_id:
+        description: "Exact successful v0.0.35 build artifact run"
+        type: string
+        default: '49991070114'
+      backup_release_tag:
+        description: "Optional existing private release with exact backup ZIP; leave blank for Actions artifact"
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: runtime-device-linked-v48
+  cancel-in-progress: false
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run portable tests
+        run: bash runtime-validation/run_portable.sh
+  preflight:
+    needs: portable
+    if: inputs.mode == 'linked-device'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: inputs.backup_release_tag == ''
+        with:
+          name: qemu-ios-vm-init-v0.0.35-report
+          run-id: ${{ inputs.integration_run_id }}
+          github-token: ${{ github.token }}
+          path: work/old
+      - name: Retrieve existing private backup only if selected
+        if: inputs.backup_release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.backup_release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          gh release download "$TAG" --pattern android-runtime-v0.0.35-successful-build.zip --dir work --repo "$GITHUB_REPOSITORY"
+      - name: Verify exact device SDK and patches before allocating a Mac
+        env:
+          TAG: ${{ inputs.backup_release_tag }}
+        run: |
+          set -euo pipefail
+          SOURCE=work/old
+          if [ -n "$TAG" ]; then SOURCE=work/android-runtime-v0.0.35-successful-build.zip; fi
+          python3 runtime-device/restore_device_sdk.py "$SOURCE" work/verified
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-v48-verified-device-input
+          path: work/verified
+          compression-level: 1
+          retention-days: 1
+  device:
+    needs: preflight
+    if: inputs.mode == 'linked-device'
+    runs-on: macos-26-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-v48-verified-device-input
+          path: work/verified
+      - name: Reverify exact SDK on Mac
+        run: python3 runtime-device/restore_device_sdk.py work/verified work/device-input
+      - name: Build physical device framework and source-matched adapter
+        timeout-minutes: 24
+        run: bash runtime-device/build_device_framework.sh
+      - name: Preserve device link kit before building App
+        run: |
+          set -euo pipefail
+          mkdir -p work/link-kit
+          cp -R work/framework/RuntimeQEMU.framework work/link-kit/
+          cp work/adapter.o output/framework-report.json output/framework-symbols.txt output/framework-imports.txt output/qemu-revision.txt output/qemu-applied-patches.diff output/runtime-bridge.c output/QEMU-COPYING work/link-kit/
+          (cd work/link-kit && shasum -a 256 RuntimeQEMU.framework/RuntimeQEMU adapter.o > SHA256SUMS)
+          ditto -c -k --keepParent work/link-kit output/RuntimeQEMU-v0.0.48-arm64-device-link-kit.zip
+      - name: Link the complete App and embed the device framework
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          python3 runtime-validation/configure_linked_project.py runtime-app/AndroidRuntime.xcodeproj/project.pbxproj work/framework work/adapter.o --device
+          xcodebuild -project runtime-app/AndroidRuntime.xcodeproj -scheme AndroidRuntime -configuration Debug \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/work/build" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            MARKETING_VERSION=0.0.48 CURRENT_PROJECT_VERSION=48 build 2>&1 | tee output/device-app-build.txt
+          APP="$PWD/work/build/Build/Products/Debug-iphoneos/AndroidRuntime.app"
+          mkdir -p "$APP/Frameworks"
+          cp -R work/framework/RuntimeQEMU.framework "$APP/Frameworks/"
+          otool -L "$APP/AndroidRuntime" | tee output/app-linkage.txt
+          xcrun vtool -show-build "$APP/AndroidRuntime" | tee output/app-platform.txt
+          python3 runtime-device/inspect_linked_app.py "$APP" | tee output/device-linked-report.json
+          ditto -c -k --keepParent "$APP" output/AndroidRuntime-v0.0.48-arm64-UNSIGNED-NOT-INSTALLABLE.app.zip
+          echo 'Unsigned device build; authorized signing and actual iPad launch required. Guest execution not tested.' > output/INSTALLATION-STATUS.txt
+      - name: Collect diagnostics even after a failed build
+        if: always()
+        run: |
+          mkdir -p output
+          for p in config-host.h config.log config-meson.cross config-meson.native meson-logs/meson-log.txt; do
+            if [ -f "work/qemu/build-ios/$p" ]; then
+              cp "work/qemu/build-ios/$p" "output/$(basename "$p")"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-v48-device-linked-report
+          path: output/
+          retention-days: 7

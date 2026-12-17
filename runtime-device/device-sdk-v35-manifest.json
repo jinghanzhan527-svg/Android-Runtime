@@ -1,0 +1,1006 @@
+{
+  "QEMU-COPYING": {
+    "size": 17880,
+    "sha256": "dd3ce02338c3a48abb6ba59b48809f7108a8bd242cb0cc8be90daafa30707c28"
+  },
+  "integration-results.txt": {
+    "size": 676,
+    "sha256": "3931f1877a1a003066380cce0decba64f2f347ec1c291557204b141f47bf9d07"
+  },
+  "provenance/source-revisions.txt": {
+    "size": 104,
+    "sha256": "962bc3c88887717a5314cdbb8779c0584d299e12401c8117ba4b397385ca0521"
+  },
+  "provenance/v0.0.31-integration-results.txt": {
+    "size": 690,
+    "sha256": "3fcad7e3e0222f05f681bd13526866771a960856bebbe374b2692274a869b1f6"
+  },
+  "qemu-darwin-statfs-header.patch": {
+    "size": 479,
+    "sha256": "ba57afb87b5bbf4a64d30f3d68663121c2eb501809f09ed6a971047438a4c5b2"
+  },
+  "qemu-framework-meson.patch": {
+    "size": 1342,
+    "sha256": "354741554d6807d0197951300ff7ef722e114a708e6fc2874636940f18a5caa6"
+  },
+  "qemu-init-checkpoints.patch": {
+    "size": 18548,
+    "sha256": "31f064a8deff0283307e5f18dc598ca25d22b0ebf42d4d9b8a59f372ebad06fe"
+  },
+  "qemu-tci-no-jit.patch": {
+    "size": 1018,
+    "sha256": "a646e4322bcd7686067c78bdb42d14807deb2a2839774dc5aa0f2f76ca5306eb"
+  },
+  "runtime-bridge.c": {
+    "size": 5249,
+    "sha256": "602edaeea21551601b854f06bbf33d19acb5f02c09ec6df1d3f711dc6ce76110"
+  },
+  "sdk/device/include/fdt/fdt.h": {
+    "size": 1761,
+    "sha256": "0841a268996ad929ee062303409b9f1bd536c1dfce8516fc121bed3331e41f4e"
+  },
+  "sdk/device/include/fdt/libfdt.h": {
+    "size": 75652,
+    "sha256": "5d0c45df7f5b21e3a3e79e42b61c7c92b4be5683fe3776d317274d4bc343e6bc"
+  },
+  "sdk/device/include/fdt/libfdt_env.h": {
+    "size": 2753,
+    "sha256": "273bb264cacd60bb005cfa558bee084558469b9107eaf40d7e1362571ed1bc94"
+  },
+  "sdk/device/include/fdt/libfdt_internal.h": {
+    "size": 6491,
+    "sha256": "7c29a6e30115cdd0a30fb4014c7674ead0d4bd39b9989bed46acb4f838bbd4e8"
+  },
+  "sdk/device/include/glib/generated/config.h": {
+    "size": 5247,
+    "sha256": "3145cded423c998cda0480cec5e370cdfa24e1f1839590e6d0d35e5790660491"
+  },
+  "sdk/device/include/glib/generated/glib/glib-visibility.h": {
+    "size": 49722,
+    "sha256": "76925de0231ca386464c1e457d948bd93a32c132492bbcb7c0f8b67c2f404c42"
+  },
+  "sdk/device/include/glib/generated/glib/glibconfig.h": {
+    "size": 6044,
+    "sha256": "ecc573ea76b87433d69bbd7f5efec5ad40171bc9a87dcb5a8bc68269256b26c3"
+  },
+  "sdk/device/include/glib/generated/glib/gversionmacros.h": {
+    "size": 14110,
+    "sha256": "330a23b954ab27a49855e6f0e2d81d17b5c41bced2c91f3bea00249c13a68582"
+  },
+  "sdk/device/include/glib/generated/gmodule/gmodule-visibility.h": {
+    "size": 52794,
+    "sha256": "1646df879dbac1ecc351ec04d685e49903ef59735f0a125cff8115123b07366c"
+  },
+  "sdk/device/include/glib/generated/gmodule/gmoduleconf.h": {
+    "size": 1336,
+    "sha256": "26719c39fcfaf82732bc574cb57250103e5041670de7650874dbed001b38e30d"
+  },
+  "sdk/device/include/glib/generated/gobject/glib-enumtypes.h": {
+    "size": 1007,
+    "sha256": "ec00fdfe5cd18300aafab9c2594198a90f143c77e0df40099520299c3bde8bb4"
+  },
+  "sdk/device/include/glib/generated/gobject/gobject-visibility.h": {
+    "size": 52794,
+    "sha256": "70181eaf51ab9ef15005018c43700e0a86686de8da2d125820779b28d8c2a5cf"
+  },
+  "sdk/device/include/glib/source/glib/deprecated/gallocator.h": {
+    "size": 3256,
+    "sha256": "5fcfeedce2b1c72df6a9840534a32a57d9e13fd311d9020f6f58c91be5f5fee4"
+  },
+  "sdk/device/include/glib/source/glib/deprecated/gcache.h": {
+    "size": 3036,
+    "sha256": "4355a64befcf717950d4beac8c3b8642b1c884ccc8c8ec05c24b2b353cfc9a8f"
+  },
+  "sdk/device/include/glib/source/glib/deprecated/gcompletion.h": {
+    "size": 2976,
+    "sha256": "9b13a5a037e882a118de2a4009a8b5624ade22e2fa344a4d0f947c27169280ff"
+  },
+  "sdk/device/include/glib/source/glib/deprecated/gmain.h": {
+    "size": 4442,
+    "sha256": "72322bcbf1fc6336dba37cbc00431b172918a1aa1e97b9d6b15036463f287729"
+  },
+  "sdk/device/include/glib/source/glib/deprecated/grel.h": {
+    "size": 2976,
+    "sha256": "b3a1dce40f90d4d5dc05b5a1e7063dac70460d0768a835b87c9e914ec459364a"
+  },
+  "sdk/device/include/glib/source/glib/deprecated/gthread.h": {
+    "size": 11277,
+    "sha256": "606c6e20791fce6054e22f8c2c55f90b9133b1ef327667560bb5224faae2d783"
+  },
+  "sdk/device/include/glib/source/glib/dirent/dirent.h": {
+    "size": 3083,
+    "sha256": "4c0d3c2de86258d5b29545fcbbf4d552328c1e9a1756b7ba76a7ead3ba213ecb"
+  },
+  "sdk/device/include/glib/source/glib/galloca.h": {
+    "size": 5435,
+    "sha256": "37761621cf111e8eba5f81554dd35bdf2c728bb5142fb74764d86d7bc78160f7"
+  },
+  "sdk/device/include/glib/source/glib/garray.h": {
+    "size": 13839,
+    "sha256": "62ac3d19ee7bfdac23931dbb3c856d28575a35c77804f5d57e926454418bf943"
+  },
+  "sdk/device/include/glib/source/glib/gasyncqueue.h": {
+    "size": 5775,
+    "sha256": "894f1f1e9cba6f0c27393d51a5c7a954293c7849e27b50f6aa46cf14314d4466"
+  },
+  "sdk/device/include/glib/source/glib/gasyncqueueprivate.h": {
+    "size": 1075,
+    "sha256": "4573e0b7e54ab1c7b60588e87949d710990cc3d372815c807d980e9a0a03b2ca"
+  },
+  "sdk/device/include/glib/source/glib/gatomic.h": {
+    "size": 35198,
+    "sha256": "ffd6acc06fa796e2776dcfa2467aac6c44461ff32486f9e80b688c2a407e4b45"
+  },
+  "sdk/device/include/glib/source/glib/gbacktrace.h": {
+    "size": 2842,
+    "sha256": "f587bc7568a1e41b5398e7e54606f4e9835c20fcd5f06c97cefe3e9314dd65b2"
+  },
+  "sdk/device/include/glib/source/glib/gbase64.h": {
+    "size": 2372,
+    "sha256": "ebf27f7cb916e7ec0b28f59269a3f16d8c569589a002d7a9bcb3f4ffda04f40c"
+  },
+  "sdk/device/include/glib/source/glib/gbitlock.h": {
+    "size": 4726,
+    "sha256": "32d68e1452516db8696fd02d0a2b3ca1907b9295a46736ad80c7421711c33362"
+  },
+  "sdk/device/include/glib/source/glib/gbookmarkfile.h": {
+    "size": 14871,
+    "sha256": "45783cbdef5c96199650211420d92810169fdb0831c65f8f9e55a6421b895bfd"
+  },
+  "sdk/device/include/glib/source/glib/gbsearcharray.h": {
+    "size": 12009,
+    "sha256": "ec2b47b587f25e1051966298cdb39a9cd7fed4ec5c1850d08559b2139c03b852"
+  },
+  "sdk/device/include/glib/source/glib/gbytes.h": {
+    "size": 3710,
+    "sha256": "23d00e6de7aca933045281f3063d89eb18989d2a5a2f2eefce24da5eb9e67359"
+  },
+  "sdk/device/include/glib/source/glib/gcharset.h": {
+    "size": 1627,
+    "sha256": "18f78ad2c6050ce1d9359de906435d9e0d5436956cd59100454055b52eba75be"
+  },
+  "sdk/device/include/glib/source/glib/gcharsetprivate.h": {
+    "size": 1100,
+    "sha256": "edbb9b25c2ac806d8c210d769b5bf432ae5505e7962931f9481d1b33cd3b2727"
+  },
+  "sdk/device/include/glib/source/glib/gchecksum.h": {
+    "size": 3709,
+    "sha256": "f49a60c4832fa960ae349f8054c2efe1ded7400132eef2a558fd14397622e37e"
+  },
+  "sdk/device/include/glib/source/glib/gconstructor.h": {
+    "size": 4836,
+    "sha256": "e5e54aaa6b9815fff4e16bc2826bbd3816a6ed81072014816dfc36f51d9dc8ba"
+  },
+  "sdk/device/include/glib/source/glib/gconstructorprivate.h": {
+    "size": 2510,
+    "sha256": "4528d508944d66b9aa913f1604193afa2d18403a7092a61ecf06e85068af4128"
+  },
+  "sdk/device/include/glib/source/glib/gconvert.h": {
+    "size": 5972,
+    "sha256": "37e3abdc61f2c59acacb1035631ef6f49e1e09de87de627844db3ce9cae9be38"
+  },
+  "sdk/device/include/glib/source/glib/gconvertprivate.h": {
+    "size": 1504,
+    "sha256": "9fa11f17dc0346857ec82489d4f3cbbdb26f5d52934275c0e561cf0079688ee5"
+  },
+  "sdk/device/include/glib/source/glib/gdataset.h": {
+    "size": 6522,
+    "sha256": "51f3d2ccd8f78b6fb91a154d1d620c4ff39b065e639ba233c42d4f8fd775f160"
+  },
+  "sdk/device/include/glib/source/glib/gdatasetprivate.h": {
+    "size": 3689,
+    "sha256": "092036bd3d4e24cf3951667f11a50fd66b7460a3a7846b11a26256287712a64c"
+  },
+  "sdk/device/include/glib/source/glib/gdate.h": {
+    "size": 12508,
+    "sha256": "ef0cf1215c506494feb0d6e2d788b1c1bdf5f256324b2d5a714f1f0cd87b841f"
+  },
+  "sdk/device/include/glib/source/glib/gdatetime-private.h": {
+    "size": 2609,
+    "sha256": "382476410091804d3173eaae86582ca7461c6baf839346def0ae0e3633999dc1"
+  },
+  "sdk/device/include/glib/source/glib/gdatetime.h": {
+    "size": 14446,
+    "sha256": "2af1278500be3b0b11b3c25e189e20211a236cbc20f8d0ae085ed8d02bef834a"
+  },
+  "sdk/device/include/glib/source/glib/gdir.h": {
+    "size": 1871,
+    "sha256": "3b400d2f61a6bb1576620bc2ca075fc69b192bcbe1e21473718c99240117dfa4"
+  },
+  "sdk/device/include/glib/source/glib/genviron.h": {
+    "size": 2413,
+    "sha256": "8d874f2aa016f31df0743abaa5dd80f6856a87f7012234afb7da4dfb1e837ec4"
+  },
+  "sdk/device/include/glib/source/glib/gerror.h": {
+    "size": 11406,
+    "sha256": "a27053cfbbfdf574dc84d0bb1a9e5388f8ea4447b226e2e0478fc56ab0a2cfb4"
+  },
+  "sdk/device/include/glib/source/glib/gfileutils.h": {
+    "size": 7903,
+    "sha256": "0be58afe3891de00e1aa6fec0c738e1b4b308df6593b8b74d69117336d308e2e"
+  },
+  "sdk/device/include/glib/source/glib/ggettext.h": {
+    "size": 2473,
+    "sha256": "3d27f62cef97f1849fa75d8938b3b320a7c56a06e4c02c2d751bc5c6dc63caf6"
+  },
+  "sdk/device/include/glib/source/glib/ghash.h": {
+    "size": 8613,
+    "sha256": "a42530b22c661438bdf1259b4d79453629bb4d5cc29f8ac7d0ef6784208eadcc"
+  },
+  "sdk/device/include/glib/source/glib/ghmac.h": {
+    "size": 3341,
+    "sha256": "1c5c3fc77d6b8910853b82adbc877b694323b3ceb963c88a42030b77bb9356a6"
+  },
+  "sdk/device/include/glib/source/glib/ghook.h": {
+    "size": 6407,
+    "sha256": "12fac87955514fe024e314159d92b84dc69ccd822ec46af6d6b6deae0327edc4"
+  },
+  "sdk/device/include/glib/source/glib/ghostutils.h": {
+    "size": 1505,
+    "sha256": "999217d1fa5d839fe925414b18d243aa76be4b23a46fb09b258358bd14e87cbb"
+  },
+  "sdk/device/include/glib/source/glib/gi18n-lib.h": {
+    "size": 1419,
+    "sha256": "fe39a999b3476fd3410d3aa5a4e700077afd1f64ffa2ddda7a94343145f7d418"
+  },
+  "sdk/device/include/glib/source/glib/gi18n.h": {
+    "size": 1216,
+    "sha256": "a7f9e6845c9d47db1a37fc4fa302e93d7ce21f8121caa6da8af161c5a7968b34"
+  },
+  "sdk/device/include/glib/source/glib/giochannel.h": {
+    "size": 14061,
+    "sha256": "dc9d958771c5738c96bbfe80dacc2da4fdeea2a769a54cffd20647f550461906"
+  },
+  "sdk/device/include/glib/source/glib/gjournal-private.h": {
+    "size": 883,
+    "sha256": "41495c4608284f41833518c66888900612c40fcc5807d385ef549c54079eeea2"
+  },
+  "sdk/device/include/glib/source/glib/gkeyfile.h": {
+    "size": 14962,
+    "sha256": "67daed26de8615bef11067cb4466babaee2ca24c3bcc570f61ba6ca6bddbaa62"
+  },
+  "sdk/device/include/glib/source/glib/glib-autocleanups.h": {
+    "size": 5125,
+    "sha256": "682c7fc5d0e823e2b12edd8fe33716b7a5384b795c25a032704b5b48eced7534"
+  },
+  "sdk/device/include/glib/source/glib/glib-init.h": {
+    "size": 1674,
+    "sha256": "9cf2826e2e3a5f32b01464359c3d41233df626a4fa94229ccd24efffe2ebe7f4"
+  },
+  "sdk/device/include/glib/source/glib/glib-mirroring-tab/packtab.h": {
+    "size": 1239,
+    "sha256": "3cb70ebbe4d7ab1036866f93e5d764596a5f480c523f9d20d37b79e043553980"
+  },
+  "sdk/device/include/glib/source/glib/glib-object.h": {
+    "size": 1580,
+    "sha256": "060b79399c3828720d2265c22053e36f5ae30315fd1c0bd0a470901c90c0ee12"
+  },
+  "sdk/device/include/glib/source/glib/glib-private.h": {
+    "size": 12052,
+    "sha256": "a5dd03f995b0752622cf50b7bc28b7daebbb711685c3ffe8f6e93c273863e453"
+  },
+  "sdk/device/include/glib/source/glib/glib-typeof.h": {
+    "size": 1706,
+    "sha256": "787e0a7c1e19382c15d7a871be704218ca4348183cd245227034a3541a3bf8dd"
+  },
+  "sdk/device/include/glib/source/glib/glib-unix.h": {
+    "size": 11503,
+    "sha256": "11335fba983aa362cb0d26c0e2076b9b7de6315af9e3ac6b091e2693b8abade2"
+  },
+  "sdk/device/include/glib/source/glib/glib-unixprivate.h": {
+    "size": 2633,
+    "sha256": "1961945a68cf99c48ab37842be0a3ba623520cbf51d2aedf3e90560c7098e52f"
+  },
+  "sdk/device/include/glib/source/glib/glib.h": {
+    "size": 3513,
+    "sha256": "39e27b80c444380f44063a3b24822c70416325c951b33b52a80e8d57d6fe6ca1"
+  },
+  "sdk/device/include/glib/source/glib/glib_trace.h": {
+    "size": 1432,
+    "sha256": "eb4364af38a416f7730afedd39583a4a82b8b97c19c1e5be2892c226b19d59bc"
+  },
+  "sdk/device/include/glib/source/glib/glibintl.h": {
+    "size": 1405,
+    "sha256": "267afde2c1173e721026e9f543288e40d68bc3295bf44d0808df4bfad95a0c00"
+  },
+  "sdk/device/include/glib/source/glib/glist.h": {
+    "size": 6979,
+    "sha256": "452c9630d10791f6275127bbc4b62d9b88d9c1ad692b8270e3e959a4a8ecca84"
+  },
+  "sdk/device/include/glib/source/glib/gmacros.h": {
+    "size": 52735,
+    "sha256": "ecb362ecb1b5cace84ad5483b21783c279693a47df08b3b64643d52d13b15b20"
+  },
+  "sdk/device/include/glib/source/glib/gmain-internal.h": {
+    "size": 1076,
+    "sha256": "8beb4e801b43b21aa8309d2d55f57565418eb504438e8c0c78949fc1d1b7f35f"
+  },
+  "sdk/device/include/glib/source/glib/gmain.h": {
+    "size": 36925,
+    "sha256": "c12061947687bbb2600742829d7989cba52c7c10d13fccde6e803e89b72e43d6"
+  },
+  "sdk/device/include/glib/source/glib/gmappedfile.h": {
+    "size": 2035,
+    "sha256": "9a81686c79212be22d95ea3571dff300db823af436379b3cc9b596d6d790b7d6"
+  },
+  "sdk/device/include/glib/source/glib/gmarkup.h": {
+    "size": 11275,
+    "sha256": "e222d6b2f88557eccce4fcf3ceb2ad0ccbd05cfa561b0be89f652088b1367b2c"
+  },
+  "sdk/device/include/glib/source/glib/gmem.h": {
+    "size": 16035,
+    "sha256": "3f4860183081e3bbe7ff064cd6cf059303ccf9c68e8b07edd8d8ef7ba7db345c"
+  },
+  "sdk/device/include/glib/source/glib/gmessages.h": {
+    "size": 28073,
+    "sha256": "f8e47b828d2344a22d72ff04de13b719893d3240dab416bcc3759c28adb141b6"
+  },
+  "sdk/device/include/glib/source/glib/gmirroringtable.h": {
+    "size": 29459,
+    "sha256": "84e6d48ba67dfa696c33fa2c7f6d7f7a8acd98ae0b3f4e0adec08511e129693f"
+  },
+  "sdk/device/include/glib/source/glib/gnode.h": {
+    "size": 8749,
+    "sha256": "236ba9605793b973be0b89140a276c6c4ca234112db41460502f2f4a467aa34c"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/arg-nonnull.h": {
+    "size": 1240,
+    "sha256": "5017a5d209e61224d35880f21024cb3b7b8907f4189826945c39a25b7e302b5b"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/c++defs.h": {
+    "size": 14447,
+    "sha256": "7823336de48711784817865c6263ca2af2d718e7b643b83b94c45fba46e84cbd"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/float+.h": {
+    "size": 5629,
+    "sha256": "8bcdba7d5c0ae8ec5347ebf1383b74d038829451a8aef391ea20c391d497fb9c"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/fpucw.h": {
+    "size": 4759,
+    "sha256": "5559947a3951c6b05c82ff51daa1fa62b40e5ad6ff46713101016bd2f8384c13"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/g-gnulib.h": {
+    "size": 1420,
+    "sha256": "4f03afdf1200e448f93e4df95c39f0433ebe044d822816d04d93fb9995cf72a3"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/isnand-nolibm.h": {
+    "size": 1197,
+    "sha256": "aa713ad42f543f9f6fecfc3c33b59a16840f99873047e01e76d1d27a87f36ff6"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/isnanf-nolibm.h": {
+    "size": 1494,
+    "sha256": "3e8d72aed5dd0b291c600a66dcea83552fd86bcfefc4c77b6bda0a64dc9ca88e"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/isnanl-nolibm.h": {
+    "size": 1254,
+    "sha256": "37520c4da727d87a5432b4e76b9bc72ce1fbf825629f1871e7c31d24d61c9954"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/printf-args.h": {
+    "size": 3939,
+    "sha256": "9c615d3936fb37891f96a689cf4c2dc01441c5ef14edc21d91d1551ac9cd4ba7"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/printf-frexp.h": {
+    "size": 1096,
+    "sha256": "ca7bc204bdc35ca1b1b5812490a87ec619942140f7cb651a99b66fabb3756450"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/printf-frexpl.h": {
+    "size": 1115,
+    "sha256": "3ea0b1390040440362e5a3b6964aafc4f84ebe12683998608704800390b63975"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/printf-parse.h": {
+    "size": 5259,
+    "sha256": "6fc35a7ec90336896c86e93036a74d67daee2bb09c728f92b81875af898e839a"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/printf.h": {
+    "size": 1687,
+    "sha256": "bce79f4a516578d93bdf93a232bf0f997c39c0c1aafb79388eb03610c65c7249"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/vasnprintf.h": {
+    "size": 2968,
+    "sha256": "f47b50f0cdf15fb714178ecc4ff33cab78e9fb72ce1f6f925999b42197cae69c"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/verify.h": {
+    "size": 11117,
+    "sha256": "810b533bb887911ff5c4420b2f4fe643e1b541eacc26704f86373069e8175dc7"
+  },
+  "sdk/device/include/glib/source/glib/gnulib/xsize.h": {
+    "size": 3688,
+    "sha256": "1420695e45e9066cdcb69dd80af5f9679318a630a480e22441720516a0d8d0c1"
+  },
+  "sdk/device/include/glib/source/glib/goption.h": {
+    "size": 16987,
+    "sha256": "648b3e3ecc416b0ccedd127cae131aa0ad4e9f0666ec7f4c1dc19b12160f026a"
+  },
+  "sdk/device/include/glib/source/glib/gpathbuf.h": {
+    "size": 2467,
+    "sha256": "7f607c0d3787efbcda518be3c7fcf354cfd79d158d662dd84e468d26ad812deb"
+  },
+  "sdk/device/include/glib/source/glib/gpattern.h": {
+    "size": 2359,
+    "sha256": "f95f0521ea27f51749ba2efae6eb664009eae937c35cafc9031de4148af7fd9b"
+  },
+  "sdk/device/include/glib/source/glib/gpoll.h": {
+    "size": 4174,
+    "sha256": "c48074f7b7ab6d13572f1ec445d5fdf84579bd62b9d016eefffff4e52dc5308b"
+  },
+  "sdk/device/include/glib/source/glib/gprimes.h": {
+    "size": 1743,
+    "sha256": "38736c190298d71c831c6087790873152ed610ff393f69d6450278a726c48d88"
+  },
+  "sdk/device/include/glib/source/glib/gprintf.h": {
+    "size": 2033,
+    "sha256": "d0bde603f7734da145f7807f8494305f61472a0d89fe66de47b0f237db17fd01"
+  },
+  "sdk/device/include/glib/source/glib/gprintfint.h": {
+    "size": 1806,
+    "sha256": "88c18ff5dc8f9fc26183555267af44145b991955577d191778b99871945e86ae"
+  },
+  "sdk/device/include/glib/source/glib/gprintprivate.h": {
+    "size": 1137,
+    "sha256": "63f7c7e4299ec77d9a36abbf66dcde42d80e95d16697dacf95d1c7cbed014a08"
+  },
+  "sdk/device/include/glib/source/glib/gqsort.h": {
+    "size": 1836,
+    "sha256": "3e8ada455d7defd180df5cf28e9fbae2b730a6fe629211bae447fff89decf78c"
+  },
+  "sdk/device/include/glib/source/glib/gquark.h": {
+    "size": 2737,
+    "sha256": "542a0572b58bc983b7868291713945b6884cb4679e33b2e02c0179b5d8f4f48f"
+  },
+  "sdk/device/include/glib/source/glib/gqueue.h": {
+    "size": 7815,
+    "sha256": "fda6ce559dbf04ee496611828694019b914e9c2dcb3a9e72fd94728ff1edee5c"
+  },
+  "sdk/device/include/glib/source/glib/grand.h": {
+    "size": 3230,
+    "sha256": "9b447f5ecae63a8e3c73f96f5918ada4cab9f28a29d83643f7734c3588c3ca63"
+  },
+  "sdk/device/include/glib/source/glib/grcbox.h": {
+    "size": 3856,
+    "sha256": "97ff37002f38583b5d0ebb00daa35993d8fb39ef8e694c31dbc88d77920b090e"
+  },
+  "sdk/device/include/glib/source/glib/grcboxprivate.h": {
+    "size": 2001,
+    "sha256": "21389a5931404721c5365d43475f7104e0ba5766b803f372d588012fe215e1a7"
+  },
+  "sdk/device/include/glib/source/glib/grefcount.h": {
+    "size": 5196,
+    "sha256": "19e1010dcaa1bf2ca349f5e32fba870427b6141ed2ee92770d0e4d7f98ccf24c"
+  },
+  "sdk/device/include/glib/source/glib/grefstring.h": {
+    "size": 2036,
+    "sha256": "e5bd77e88b72c3a097a8525b9f33b395d5a80d01589433b78fd5ae2948ebc977"
+  },
+  "sdk/device/include/glib/source/glib/gregex.h": {
+    "size": 28664,
+    "sha256": "7c7bfc96d30120308056a0557704c438fa0bdda00379013816a2319b36f46481"
+  },
+  "sdk/device/include/glib/source/glib/gscanner.h": {
+    "size": 8910,
+    "sha256": "881f46d946f58014f31ba2a16d6b4b9b042d399715a9d9081c5d578e529c5b96"
+  },
+  "sdk/device/include/glib/source/glib/gscripttable.h": {
+    "size": 254598,
+    "sha256": "8177e469c8833b0377ff91ee5f084a8e42332c26080ed5d854bb499f00674319"
+  },
+  "sdk/device/include/glib/source/glib/gsequence.h": {
+    "size": 8860,
+    "sha256": "36f1d599a2db918aeae2842bb4a32505f010ccc7b2aeffe534d3dcfbdc3aacbc"
+  },
+  "sdk/device/include/glib/source/glib/gshell.h": {
+    "size": 1801,
+    "sha256": "7b64a16225e137aa024537d4f789f0b109d003b4e2c3f3899f25b0cd50fc4e8f"
+  },
+  "sdk/device/include/glib/source/glib/gslice.h": {
+    "size": 4664,
+    "sha256": "ffec84451a050bf4eab5426525539a0c3cef0015503618c9170ffae138e5bfda"
+  },
+  "sdk/device/include/glib/source/glib/gslist.h": {
+    "size": 6600,
+    "sha256": "b0a77cf06286d8ed9b77d18e39e22615b8f587c6b7fa2bb45f9a2e324fef4f26"
+  },
+  "sdk/device/include/glib/source/glib/gspawn-private.h": {
+    "size": 5081,
+    "sha256": "c097d55af5badb4dc6110fd5d968687cee7d987ac61d089eb826c34255244716"
+  },
+  "sdk/device/include/glib/source/glib/gspawn.h": {
+    "size": 14250,
+    "sha256": "c60483f710113cbaf67e98068efd5e63689206f269b8cfb63edd7374e7a535da"
+  },
+  "sdk/device/include/glib/source/glib/gstdio.h": {
+    "size": 8216,
+    "sha256": "1fe92b1feeec81617b70d968eac6269b9dec239b3945d419bc15bed62a791d33"
+  },
+  "sdk/device/include/glib/source/glib/gstdioprivate.h": {
+    "size": 3233,
+    "sha256": "c0469c4c6ec8dfc83e8cc220d5a7e35dfdaa55d2974b014a604e3e60e2978ad7"
+  },
+  "sdk/device/include/glib/source/glib/gstrfuncs.h": {
+    "size": 19187,
+    "sha256": "0008eb9a7875e53b19267ee319869549080ce6b9e5ae88912ca1994c9d85658d"
+  },
+  "sdk/device/include/glib/source/glib/gstring.h": {
+    "size": 11820,
+    "sha256": "b0866c45e1e6dad237583dee128482f2ff651b7d6166cf7e07964e3bb4535678"
+  },
+  "sdk/device/include/glib/source/glib/gstringchunk.h": {
+    "size": 2179,
+    "sha256": "06e1d69ba1c1d47feff1c8b8f20609b012aee58815b4c49e6b6c31abad3dd671"
+  },
+  "sdk/device/include/glib/source/glib/gstrvbuilder.h": {
+    "size": 2007,
+    "sha256": "a275c675242a9175ce85aee271c1defa2fce33257363c182c015618209e19d5b"
+  },
+  "sdk/device/include/glib/source/glib/gtestutils.h": {
+    "size": 41489,
+    "sha256": "a609fa917d8fd72afa8ba150f655392d75fa4f310e2a34fbf05790039300a11c"
+  },
+  "sdk/device/include/glib/source/glib/gthread.h": {
+    "size": 26520,
+    "sha256": "767bcecf9b93e82b8fb68f4d2cc627591a73cdf811930f44161bf4514c5c0542"
+  },
+  "sdk/device/include/glib/source/glib/gthreadpool.h": {
+    "size": 4357,
+    "sha256": "cce4bd554a3207d75ff91670b9e2eacb61c2534d5c5ab23048caa3fcb26a6f9f"
+  },
+  "sdk/device/include/glib/source/glib/gthreadprivate.h": {
+    "size": 9166,
+    "sha256": "dabb164c006e525912c5d9a23787b4c9615f7b5310206aec3483d18f60ff4e0a"
+  },
+  "sdk/device/include/glib/source/glib/gtimer.h": {
+    "size": 2625,
+    "sha256": "316476a78e241c4bf3886f1c5833a8631d22d042ba82e27304792a862d0cf159"
+  },
+  "sdk/device/include/glib/source/glib/gtimezone.h": {
+    "size": 3954,
+    "sha256": "55f1656503344425eb48e578048397f570001b07ec591170727bbc57011ae9ea"
+  },
+  "sdk/device/include/glib/source/glib/gtrace-private.h": {
+    "size": 2580,
+    "sha256": "f3c385ee3040632eff97e87ba8dfddaf58079db7b1fd9b39905a5b2f54896a05"
+  },
+  "sdk/device/include/glib/source/glib/gtranslit-data.h": {
+    "size": 69293,
+    "sha256": "2cfa00af507f5e5299ef3d914d72a3a9824eed4e3b28545338aabd62c7d32deb"
+  },
+  "sdk/device/include/glib/source/glib/gtrashstack.h": {
+    "size": 1955,
+    "sha256": "b44a7c735e2aa51eb63b0f6c0cf401c5126f6818d14e3bd5ce1c01be65217d38"
+  },
+  "sdk/device/include/glib/source/glib/gtree.h": {
+    "size": 6588,
+    "sha256": "ac7bf3599faeace791615e39653a08e33eb3055874d4d295f57e51f546d7854b"
+  },
+  "sdk/device/include/glib/source/glib/gtypes.h": {
+    "size": 20543,
+    "sha256": "c7d20b21a934525a355770097b5e6253779a03a1e6a9ce84bf4663857e2fe350"
+  },
+  "sdk/device/include/glib/source/glib/gunibreak.h": {
+    "size": 1682280,
+    "sha256": "dccdaba111c7093e1952a41f9b1246d67816e4277122b58eb1cf058a18d8ba66"
+  },
+  "sdk/device/include/glib/source/glib/gunichartables.h": {
+    "size": 1350956,
+    "sha256": "f24cd0f88dec64240c884782af669018da8595caa3ef9cbdae9d76c66983d65c"
+  },
+  "sdk/device/include/glib/source/glib/gunicode.h": {
+    "size": 44300,
+    "sha256": "69eaea616e068427596948d35cb530ff6f68dc4bf1102240cd1c466059c869cd"
+  },
+  "sdk/device/include/glib/source/glib/gunicodeprivate.h": {
+    "size": 1484,
+    "sha256": "176aa6cd907ad3632c2e91689151f642ea611c724701921797a0f07743dbb98c"
+  },
+  "sdk/device/include/glib/source/glib/gunicomp.h": {
+    "size": 107005,
+    "sha256": "745c2ff92c42f46a2f0874c75954fc0e2b3bf9764e9e0148e30c07a46e86ebc2"
+  },
+  "sdk/device/include/glib/source/glib/gunidecomp.h": {
+    "size": 632689,
+    "sha256": "ec8ebf0644a864bae77d6c91457c3a5f23d85ecc7d1874b77fab857c1dae326c"
+  },
+  "sdk/device/include/glib/source/glib/guri.h": {
+    "size": 16495,
+    "sha256": "a4fee65abf491f15356dc37d0d60a898b18b21ce0a8e236fe492065545854032"
+  },
+  "sdk/device/include/glib/source/glib/guriprivate.h": {
+    "size": 1168,
+    "sha256": "862516e25f943557c807720537748abd222c2342c0714df4ac963013388db625"
+  },
+  "sdk/device/include/glib/source/glib/gutils.h": {
+    "size": 14245,
+    "sha256": "39040879b3af851f4ea660867e7b2de7c227b6a83ded24be41930149161bd4a9"
+  },
+  "sdk/device/include/glib/source/glib/gutilsprivate.h": {
+    "size": 2228,
+    "sha256": "9110ad2a31f6ecb10d16e5eaa70bcbbbe2c14a3646e5e54d8687b9d7fe58ae0e"
+  },
+  "sdk/device/include/glib/source/glib/guuid.h": {
+    "size": 1291,
+    "sha256": "356fd3f2381a68933ba4c19e22d2e6162a7940c7e73a9f3e2f9ba2d7e64eb726"
+  },
+  "sdk/device/include/glib/source/glib/gvalgrind.h": {
+    "size": 1025,
+    "sha256": "5bbc3877d9f3527c69c3f005ffa743791c94720b913870849623085d43878f13"
+  },
+  "sdk/device/include/glib/source/glib/gvariant-core.h": {
+    "size": 2665,
+    "sha256": "47666a71e9ab404003a5f7c9ca814d54a683fbcf5428f4b01622a0fe57fa24e4"
+  },
+  "sdk/device/include/glib/source/glib/gvariant-internal.h": {
+    "size": 2769,
+    "sha256": "f46195bcd40f79c89dc99d95a8c14cd27f1d90e130f71af65caf609b79ec7bc7"
+  },
+  "sdk/device/include/glib/source/glib/gvariant-serialiser.h": {
+    "size": 4831,
+    "sha256": "8c40406e96c54c8c35cbcdc0416863428a8052f81c2f19d3f16804aaa4211eb0"
+  },
+  "sdk/device/include/glib/source/glib/gvariant.h": {
+    "size": 32014,
+    "sha256": "54fce32ac0112e4bc0cb6a36ccda8f49e4cc3c9b0b00cc79b56f7346718f94fa"
+  },
+  "sdk/device/include/glib/source/glib/gvarianttype-private.h": {
+    "size": 2316,
+    "sha256": "2bef63083c1991b3e8e08bf60f3a64dd3b2571086edb113ed97b38926fdda4c3"
+  },
+  "sdk/device/include/glib/source/glib/gvarianttype.h": {
+    "size": 13763,
+    "sha256": "1c54df3aca5dd1c4b07ea5cd13718682882714441b4ac4ac9c639a99e2ba520a"
+  },
+  "sdk/device/include/glib/source/glib/gvarianttypeinfo.h": {
+    "size": 7285,
+    "sha256": "c2eb1a2f6882534a2732b2af25647917189cdbb65f681932aca111fcba630b4f"
+  },
+  "sdk/device/include/glib/source/glib/gversion.h": {
+    "size": 2030,
+    "sha256": "554d6eb15172eb55a0133c8023b1e0a5fd68c0c9454a50a917fd18fa472d97fa"
+  },
+  "sdk/device/include/glib/source/glib/gwakeup.h": {
+    "size": 1268,
+    "sha256": "9204fde7364ea4b4862d83c9c6663b0bfad41269a819081a2d8ec4940ad56b0b"
+  },
+  "sdk/device/include/glib/source/glib/gwin32.h": {
+    "size": 5911,
+    "sha256": "8df124081742bf19619646a61e3aeb9212000069ea47d06936f506f47a274fbc"
+  },
+  "sdk/device/include/glib/source/glib/gwin32private.h": {
+    "size": 2078,
+    "sha256": "bcb518b31f060504f3d502c05ceedb77f51617a3c8664c5800eb76326dc48a0c"
+  },
+  "sdk/device/include/glib/source/glib/libcharset/libcharset.h": {
+    "size": 1550,
+    "sha256": "f156f85fc0d1e66f4b9b5c1ae4b1b20bea021ffe7c5968e4a770c2cd53e4301b"
+  },
+  "sdk/device/include/glib/source/glib/libcharset/localcharset.h": {
+    "size": 1528,
+    "sha256": "88d8c333d292f9d90eccdaaa2782937701d801545bd19ebbf31e98069c18616b"
+  },
+  "sdk/device/include/glib/source/glib/msvc_recommended_pragmas.h": {
+    "size": 2215,
+    "sha256": "88931747cb6ce3b4b62338fde4a5b7aebbb16de5b0855f0a3a73864f9f16613d"
+  },
+  "sdk/device/include/glib/source/glib/tests/testutils.h": {
+    "size": 1698,
+    "sha256": "9e795ca8546450add59c7f9f90fd7e5bf965d57560170cf849a1339eb0a5f88c"
+  },
+  "sdk/device/include/glib/source/glib/valgrind.h": {
+    "size": 391931,
+    "sha256": "41cedf9956e617794f4535dfa4aa5e71fb39f12f2ccc34198c4a0c7c8f7a9936"
+  },
+  "sdk/device/include/glib/source/gmodule/gmodule.h": {
+    "size": 5312,
+    "sha256": "8efe942aa4846fa21dd7d117cf1b2b848bae4c52768d77145dcf9bf007ce736c"
+  },
+  "sdk/device/include/glib/source/gobject/gatomicarray.h": {
+    "size": 2501,
+    "sha256": "a42ba3c2eeed997702891ea008c1382ffd8fbd8c044716bab133d2e4d3f5f38c"
+  },
+  "sdk/device/include/glib/source/gobject/gbinding.h": {
+    "size": 6558,
+    "sha256": "6170cf801f393380d1d7a51073ba5b4c493452957cb72ad9efa688534718bf33"
+  },
+  "sdk/device/include/glib/source/gobject/gbindinggroup.h": {
+    "size": 3934,
+    "sha256": "0ffcccb3bd8cebec08f08d2a2ffc0a459819c5f26b14e21d73cd48c63ce0666e"
+  },
+  "sdk/device/include/glib/source/gobject/gboxed.h": {
+    "size": 4047,
+    "sha256": "9b27a09669ab10c979e6dde4ae97b92b7cc5378c331350f29b2549ef29ffd522"
+  },
+  "sdk/device/include/glib/source/gobject/gclosure.h": {
+    "size": 10853,
+    "sha256": "6ee435f316e50f73f39ecb1c4bb93df0dcfe8c2ab13d96d1a2b3bea342c5b7a5"
+  },
+  "sdk/device/include/glib/source/gobject/genums.h": {
+    "size": 11657,
+    "sha256": "d4ba04a752dba7a3c06d31dd7b1b54af8a847eee51c3d6a4acd9f6c872a5cd90"
+  },
+  "sdk/device/include/glib/source/gobject/glib-types.h": {
+    "size": 10601,
+    "sha256": "d95feb580eca41442f5ccd03b92fc5205947b21bb6c13798b3f3aa368bf50798"
+  },
+  "sdk/device/include/glib/source/gobject/gmarshal.h": {
+    "size": 21973,
+    "sha256": "a0bf6b50af3703586f22f4f69bf7a32f6672e384bf64d391c77597de44a76833"
+  },
+  "sdk/device/include/glib/source/gobject/gobject-autocleanups.h": {
+    "size": 1484,
+    "sha256": "0d84932dc1daf529b28ed12cd7e05d157e09cdea63acb14ccd70a794a340978a"
+  },
+  "sdk/device/include/glib/source/gobject/gobject.h": {
+    "size": 34809,
+    "sha256": "c7974f43d4feb6ff68dc07c748b04b0124313898f5d61e29c238c432b70dff5a"
+  },
+  "sdk/device/include/glib/source/gobject/gobject_trace.h": {
+    "size": 1448,
+    "sha256": "71084ebe8e14597d15102f109aa0ed49b08c88265a62bc941604e7fad9c9fa07"
+  },
+  "sdk/device/include/glib/source/gobject/gparam.h": {
+    "size": 17124,
+    "sha256": "1eee1e5d0c13ddbd03e9cad497ff30c97f8226b7ecc2175f68262ab38c461568"
+  },
+  "sdk/device/include/glib/source/gobject/gparamspecs.h": {
+    "size": 34179,
+    "sha256": "15e677d389e094d547932f33f03f4ad01392f77e242d8bcf9ab30a1d65d5c4ac"
+  },
+  "sdk/device/include/glib/source/gobject/gsignal.h": {
+    "size": 27271,
+    "sha256": "042e2ecf7fcbc07d2b4df9b133a7559b90bf1f2a41c795ed33eeffe4df6429f1"
+  },
+  "sdk/device/include/glib/source/gobject/gsignalgroup.h": {
+    "size": 4297,
+    "sha256": "e5f52140800dab3a8a40aae6bbb7deab4b892a674956939b27ef64654621b79a"
+  },
+  "sdk/device/include/glib/source/gobject/gsourceclosure.h": {
+    "size": 1330,
+    "sha256": "b3fddf72cafbff985b1c47736e13ae8de81864b865931de7d354a2115114cfcc"
+  },
+  "sdk/device/include/glib/source/gobject/gtype-private.h": {
+    "size": 4541,
+    "sha256": "627e6b09a41d8167451dbb533dd93a0ee947aedc11604869fed779fdfa6caa94"
+  },
+  "sdk/device/include/glib/source/gobject/gtype.h": {
+    "size": 103831,
+    "sha256": "73371810832a619722124a7ef84cf376a84f2622bb9b27b752144f6c52f49f4d"
+  },
+  "sdk/device/include/glib/source/gobject/gtypemodule.h": {
+    "size": 10797,
+    "sha256": "3d266d329aecb84a39e48a9277df030cab578bbea5a370e541b56924f3938450"
+  },
+  "sdk/device/include/glib/source/gobject/gtypeplugin.h": {
+    "size": 4893,
+    "sha256": "7d7837c2c040513cf7258226552cbf0ffe3e5914d0e1cda6fff3324581cbffdf"
+  },
+  "sdk/device/include/glib/source/gobject/gvalue.h": {
+    "size": 7715,
+    "sha256": "5aed70494f3d44ce3bf910c50185282823dfc86318ae90b946325b59f4356a0d"
+  },
+  "sdk/device/include/glib/source/gobject/gvaluearray.h": {
+    "size": 3136,
+    "sha256": "6d0b96a983c97ae16784eece034f846df4adf5ec4193290247a48fa77fb7d3f3"
+  },
+  "sdk/device/include/glib/source/gobject/gvaluecollector.h": {
+    "size": 10338,
+    "sha256": "0827092f333aa9e75bde25c008a129961ac844bb099d3457de798d3357555fbc"
+  },
+  "sdk/device/include/glib/source/gobject/gvaluetypes.h": {
+    "size": 10509,
+    "sha256": "e1372518a01940c93b89846fa975e67d2da6b1c7b1614d4d959646cb50d99757"
+  },
+  "sdk/device/include/glib/source/gobject/tests/testcommon.h": {
+    "size": 3173,
+    "sha256": "6b1338991d2a31ce9427bdf79aec0e18593f25634bde88557da17e58ae7e1da0"
+  },
+  "sdk/device/include/glib/source/gobject/tests/testmodule.h": {
+    "size": 2030,
+    "sha256": "fcc3a5ed90473e22871b5c79a659241f1f664ce604b5eb6126bf686e355343e4"
+  },
+  "sdk/device/include/pixman/pixman-version.h": {
+    "size": 1786,
+    "sha256": "eebbff4b66cbcc98b3ffa16c68a919d4a16dfcffb86cd1fb85faea4f07bcd76b"
+  },
+  "sdk/device/include/pixman/pixman.h": {
+    "size": 55372,
+    "sha256": "af49363cee8b2340a215e1ea477761c2c867905c17abe129e5778bfc65033f53"
+  },
+  "sdk/device/include/prereq/ffi.h": {
+    "size": 14602,
+    "sha256": "cd681cbb0b6b21507084312d57432d17f0f067ed503eef6d75f341a180c07f46"
+  },
+  "sdk/device/include/prereq/ffitarget.h": {
+    "size": 2782,
+    "sha256": "521c9eda334d6b369d527b684a84d50690c7a785d68b55514b6ead24300a0ebf"
+  },
+  "sdk/device/include/prereq/pcre2.h": {
+    "size": 51962,
+    "sha256": "19756397bb6c402d43f74ba827c55acd26c21d078eead9ed5d49f582e4c506d8"
+  },
+  "sdk/device/include/prereq/pcre2posix.h": {
+    "size": 7276,
+    "sha256": "4e3f99d21b10f3168fa562c6345e2b387a1a83f8bd2a35784b2832f4dc4d9444"
+  },
+  "sdk/device/lib/libfdt.a": {
+    "size": 45552,
+    "sha256": "c63ab5c2cae5bc0148801b5d13141d7360581b085e88330d76954e362c4eed79"
+  },
+  "sdk/device/lib/libffi.a": {
+    "size": 54984,
+    "sha256": "f355f1fe0ca75cce81f2b5678680b3c0ee7c06a1d52923e906959841820264e0"
+  },
+  "sdk/device/lib/libglib-2.0.a": {
+    "size": 2354056,
+    "sha256": "600e66441dfe55b9fdd0cfb69e6b35de6001c288959cf15c06d5d40549fe9f93"
+  },
+  "sdk/device/lib/libgmodule-2.0.a": {
+    "size": 15608,
+    "sha256": "b3f65e1cefb8d3112d2d0582520fd43233a0f2f9e87787ddfe3401cf64bbc685"
+  },
+  "sdk/device/lib/libgobject-2.0.a": {
+    "size": 757608,
+    "sha256": "2b986f3808a7c163aa734a0a84d43f8edeb327861650b93c44cdb43e2da62cb6"
+  },
+  "sdk/device/lib/libintl.a": {
+    "size": 2912,
+    "sha256": "c0ce2b29af524bec2a392effdd271cc48f9c597ac6e4151ac23e24d529351d0e"
+  },
+  "sdk/device/lib/libpcre2-8.a": {
+    "size": 447656,
+    "sha256": "8796bde9dde19406e94a4d1c3187cd94f0bdbaa19c4714a7ea16dcfc525cc790"
+  },
+  "sdk/device/lib/libpixman-1.a": {
+    "size": 850984,
+    "sha256": "8ee6c2b75f76feb7181898d5f508ca2a9a943b95d460952fcb2118f7be88f3cd"
+  },
+  "sdk/device/lib/pkgconfig/glib-2.0.pc": {
+    "size": 505,
+    "sha256": "ca2fffa918fbed902b417d82cb47c10c173b75d7b1b8fa453b51415a2feb2e9d"
+  },
+  "sdk/device/lib/pkgconfig/gmodule-2.0.pc": {
+    "size": 490,
+    "sha256": "2d07597ddb13faae0907b86402887c879942dfdc940ec33077aec2cf9f3f2f47"
+  },
+  "sdk/device/lib/pkgconfig/gobject-2.0.pc": {
+    "size": 497,
+    "sha256": "3ad3e1544564af20366196f29f2c364d2c4af60a382d7e1a4c71f54253b1a137"
+  },
+  "sdk/device/lib/pkgconfig/libffi.pc": {
+    "size": 213,
+    "sha256": "2e3156009d860ace1af422a2e838a075d36e285f6963b31b4709e9fd6a43348e"
+  },
+  "sdk/device/lib/pkgconfig/libpcre2-8.pc": {
+    "size": 221,
+    "sha256": "1f481a2bc28d1a1f8304720244ef95709718314db1bdc7640aed66a70fac5968"
+  },
+  "sdk/device/lib/pkgconfig/pixman-1.pc": {
+    "size": 225,
+    "sha256": "07568d75c5bd26f8c7a883d4c03a4323218260bdfec732b11f0a674294a8818e"
+  },
+  "sdk/device/lib/pkgconfig/zlib.pc": {
+    "size": 176,
+    "sha256": "c9c97288403bc94ba99823d64a6a2a4ec3a0c71ef854ff42342bd2f7438e40cb"
+  },
+  "sources/GLIB-COPYING": {
+    "size": 25967,
+    "sha256": "fa6f36630bb1e0c571d34b2bbdf188d08495c9dbf58f28cac112f303fc1f58fb"
+  },
+  "sources/LIBFFI-LICENSE": {
+    "size": 1132,
+    "sha256": "d5699fa516968e3a1550e6c902b7441c78856f2603d61bedd0b0662a26655366"
+  },
+  "sources/PCRE2-LICENCE.md": {
+    "size": 4011,
+    "sha256": "197d8a73ffee0d6b09adba2f9c677b5f5aede24edf89258a68e48248d010d811"
+  },
+  "sources/PIXMAN-COPYING": {
+    "size": 2087,
+    "sha256": "fac9270f0987b96ff4533fca3548c633e02083cbba4a0172a3b149b2e4019793"
+  },
+  "sources/fdt-licenses/BSD-2-Clause": {
+    "size": 1641,
+    "sha256": "6313108c23efffa36948f8b2cff1560a5935373b527b0e1a837cc77e6ed1bacd"
+  },
+  "sources/fdt-licenses/GPL": {
+    "size": 18092,
+    "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+  },
+  "sources/fdt-licenses/README.license": {
+    "size": 2903,
+    "sha256": "78e1e1ce5728a990d59c7de61d4741c49185d5129daf783b386380a214328d68"
+  },
+  "sources/glib-2.86.5.tar.xz": {
+    "size": 5695864,
+    "sha256": "ce85a947bb8b3c0204dbeff79aec39bcb46371c6fafb64ba5b8726c71e038d5f"
+  },
+  "sources/gvdb-source.tar.gz": {
+    "size": 24711,
+    "sha256": "3f3665656abf08d48ecb712f3f948553f4cb977fe70b87204df1ddc30a46b166"
+  },
+  "sources/libfdt-source/Makefile.libfdt": {
+    "size": 677,
+    "sha256": "54c50982a755c6723c195d0d0f221a65edb10026c697d50b4b68cbfa489ff07c"
+  },
+  "sources/libfdt-source/TODO": {
+    "size": 85,
+    "sha256": "7131272f17155fcd3374f806c3dda98c77b02b76f2e9ae0fa7e565117ffca1cf"
+  },
+  "sources/libfdt-source/fdt.c": {
+    "size": 7762,
+    "sha256": "4f3b3ca6da6bd0a7608b767e9988020950f71924878318d13f1a0a3928ceeeb3"
+  },
+  "sources/libfdt-source/fdt.h": {
+    "size": 1761,
+    "sha256": "0841a268996ad929ee062303409b9f1bd536c1dfce8516fc121bed3331e41f4e"
+  },
+  "sources/libfdt-source/fdt_addresses.c": {
+    "size": 2182,
+    "sha256": "8c9c754345ce105bf55f2597173d55a69a557c3854e0eb7ac6b3a87991d4fd93"
+  },
+  "sources/libfdt-source/fdt_check.c": {
+    "size": 1818,
+    "sha256": "8732f455239e742f17d486e2870c6e38afa21407c0b865053ad48baf99855f9f"
+  },
+  "sources/libfdt-source/fdt_empty_tree.c": {
+    "size": 641,
+    "sha256": "f3cdbfa1bcc86cc841544fee5a16c2f66a4da86b1065eaadab9700addb858369"
+  },
+  "sources/libfdt-source/fdt_overlay.c": {
+    "size": 22164,
+    "sha256": "c3acd8cb68b8b59792b0677026f961b3e012573952d1190431f9b54d8aeec74a"
+  },
+  "sources/libfdt-source/fdt_ro.c": {
+    "size": 18552,
+    "sha256": "8fbd21bb76940dfe5b32091025172ecbe6105e22f0c63bd400454006f7d39c44"
+  },
+  "sources/libfdt-source/fdt_rw.c": {
+    "size": 12260,
+    "sha256": "dd7c00cd8c23638a934b20f902ac94dbd75c752455549f55b6a7baf30d51daea"
+  },
+  "sources/libfdt-source/fdt_strerror.c": {
+    "size": 1450,
+    "sha256": "6eccc76d37f8789c6af9a50d6bfc7cbc5c281edc95ee93100294d6ada039d931"
+  },
+  "sources/libfdt-source/fdt_sw.c": {
+    "size": 8671,
+    "sha256": "e9d193f023880f4359c3ed9954d678b51a87b1d66b783318a9d69a8122378122"
+  },
+  "sources/libfdt-source/fdt_wip.c": {
+    "size": 1906,
+    "sha256": "a26966b2d991b432473f5c7f6740a3db97ae51313da0ad9eba56048d56c06c73"
+  },
+  "sources/libfdt-source/libfdt.h": {
+    "size": 75652,
+    "sha256": "5d0c45df7f5b21e3a3e79e42b61c7c92b4be5683fe3776d317274d4bc343e6bc"
+  },
+  "sources/libfdt-source/libfdt_env.h": {
+    "size": 2753,
+    "sha256": "273bb264cacd60bb005cfa558bee084558469b9107eaf40d7e1362571ed1bc94"
+  },
+  "sources/libfdt-source/libfdt_internal.h": {
+    "size": 6491,
+    "sha256": "7c29a6e30115cdd0a30fb4014c7674ead0d4bd39b9989bed46acb4f838bbd4e8"
+  },
+  "sources/libfdt-source/meson.build": {
+    "size": 928,
+    "sha256": "8a060c7f7dabde582784c69377c6fc0904560d826c7799098c98985304ab6157"
+  },
+  "sources/libfdt-source/version.lds": {
+    "size": 1745,
+    "sha256": "c4c3d5e208cb971417726ae6d92a2916f8ddc5cd90b8d32dcdeb9e52c878831f"
+  },
+  "sources/libffi-3.5.2.tar.gz": {
+    "size": 1423124,
+    "sha256": "f3a3082a23b37c293a4fcd1053147b371f2ff91fa7ea1b2a52e335676bac82dc"
+  },
+  "sources/pcre2-10.49.tar.bz2": {
+    "size": 2185271,
+    "sha256": "53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384"
+  },
+  "sources/pixman.tar.gz": {
+    "size": 827198,
+    "sha256": "d09c44ebc3bd5bee7021c79f922fe8fb2fb57f7320f55e97ff9914d2346a591c"
+  },
+  "sources/proxy-libintl-source.tar.gz": {
+    "size": 13055,
+    "sha256": "f294d04d868d4833b0cbeee0bfa5a11868983c00f48b5fd644959ceb2d16b5f9"
+  }
+}
