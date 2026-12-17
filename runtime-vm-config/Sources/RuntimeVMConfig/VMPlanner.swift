@@ -9,7 +9,12 @@ import Glibc
 
 /// Owns argv allocations and the disk lease. Retain this object from before
 /// qemu_init until after qemu_cleanup, even if QEMU keeps argument pointers.
-public final class VMPreparedLaunch: @unchecked Sendable {
+public protocol RuntimeLaunchArguments: AnyObject, Sendable {
+    var serialURL: URL { get }
+    func withArguments<T>(_ body: (Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) throws -> T) throws -> T
+}
+
+public final class VMPreparedLaunch: RuntimeLaunchArguments, @unchecked Sendable {
     public let serialURL: URL
     public let profileID: UUID
     private var args: rv_argv
