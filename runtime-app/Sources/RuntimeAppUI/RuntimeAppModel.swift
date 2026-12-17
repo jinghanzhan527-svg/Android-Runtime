@@ -22,12 +22,13 @@ import AndroidImageLibrary
     @Published var error: String?
     @Published private(set) var catalogWarnings = 0
     private let backend: NativeVMBackend?
+    private let root: URL
     private let workspace: RuntimeWorkspace?
     let imageCatalog: AndroidImageCatalog?
     private var session: RuntimeVMSession?
     private var polling: Task<Void, Never>?
     public init(root: URL, backend: NativeVMBackend?) {
-        self.backend = backend
+        self.backend = backend; self.root = root
         imageCatalog = try? AndroidImageCatalog(root: root.appendingPathComponent("AndroidImages", isDirectory: true))
         do { workspace = try RuntimeWorkspace(root: root) }
         catch { workspace = nil; self.error = String(describing: error) }
@@ -35,6 +36,7 @@ import AndroidImageLibrary
     var current: VMProfile? { profiles.first { $0.id == selected } }
     var linked: Bool { backend != nil }
     var available: Bool { workspace != nil }
+    var canStartAndroid: Bool { available && linked && imageCatalog != nil && !busy && !usedProcess && !ProcessLaunchGate.reserved }
     var canStart: Bool { available && linked && !busy && !usedProcess && !ProcessLaunchGate.reserved && current != nil }
     var canPause: Bool { if case .running? = vm?.state { return true }; return false }
     var canResume: Bool { if case .paused? = vm?.state { return true }; return false }
@@ -85,34 +87,58 @@ import AndroidImageLibrary
         do {
             guard let executable = Bundle.main.executableURL else { throw WorkspaceError.unavailableExecutable }
             let launch = try await workspace.prepare(p, executable: executable)
-            let newSession = try RuntimeVMSession()
-            let diagnostics = try RuntimeDiagnostics(launch: launch)
-            try newSession.start(launch, backend: backend)
-            usedProcess = true; activeName = p.name
-            session = newSession; vm = newSession.status; diagnostic = nil
-            polling = Task { [weak self, newSession, diagnostics] in
-                while !Task.isCancelled {
-                    do {
-                        let result = try await diagnostics.poll(session: newSession)
-                        self?.diagnostic = result; self?.vm = result.vm
-                        switch result.vm.state {
-                        case .stopped, .failed:
-                            if result.finished || result.ioError != 0 { return }
-                        default: break
-                        }
-                    } catch {
-                        self?.vm = newSession.status
-                        switch newSession.status.state {
-                        case .stopped, .failed: return
-                        default: self?.error = String(describing: error)
-                        }
-                    }
-                    // Bounded poll avoids an unbounded main-thread loop.
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                    if self == nil { return }
-                }
-            }
+            try launchNative(launch, name: p.name, backend: backend)
         } catch { self.error = String(describing: error) }
+    }
+    func startAndroid(_ request: AndroidVirtRequest) async -> Bool {
+        guard canStartAndroid, let workspace, let backend, let imageCatalog else { return false }
+        ProcessLaunchGate.reserved = true
+        busy = true
+        defer {
+            busy = false
+            if !usedProcess { ProcessLaunchGate.reserved = false }
+        }
+        do {
+            guard let executable = Bundle.main.executableURL else { throw WorkspaceError.unavailableExecutable }
+            let data = try await workspace.acquireAndroidData(request.data)
+            let launch = try await imageCatalog.prepareVirt(request, executable: executable,
+                stageRoot: root.appendingPathComponent("AndroidRuns"), logRoot: root.appendingPathComponent("SerialLogs"),
+                data: data)
+            try Task.checkCancellation()
+            try launchNative(launch, name: "Android development VM", backend: backend)
+            return true
+        } catch {
+            self.error = String(describing: error); return false
+        }
+    }
+    private func launchNative(_ launch: any RuntimeLaunchArguments, name: String, backend: NativeVMBackend) throws {
+        let newSession = try RuntimeVMSession()
+        let diagnostics = try RuntimeDiagnostics(launch: launch)
+        try newSession.start(launch, backend: backend)
+        usedProcess = true; activeName = name
+        session = newSession; vm = newSession.status; diagnostic = nil
+        polling = Task { [weak self, newSession, diagnostics] in
+            while !Task.isCancelled {
+                do {
+                    let result = try await diagnostics.poll(session: newSession)
+                    self?.diagnostic = result; self?.vm = result.vm
+                    switch result.vm.state {
+                    case .stopped, .failed:
+                        if result.finished || result.ioError != 0 { return }
+                    default: break
+                    }
+                } catch {
+                    self?.vm = newSession.status
+                    switch newSession.status.state {
+                    case .stopped, .failed: return
+                    default: self?.error = String(describing: error)
+                    }
+                }
+                // Bounded poll avoids an unbounded main-thread loop.
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if self == nil { return }
+            }
+        }
     }
     func request(_ command: VMControl) {
         guard let session else { return }
