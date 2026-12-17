@@ -10,7 +10,7 @@ assert len(ids)==len(set(ids)) and len(ids)>=20
 assert set(re.findall(r"\bA[0-9A-F]{23}\b",project))==set(ids)
 assert project.count("productName = RuntimeAppUI;")==1
 assert 'relativePath = "."' in project
-assert "MARKETING_VERSION = 0.0.45" in project
+assert "MARKETING_VERSION = 0.0.46" in project
 for item in ("AndroidRuntimeApp.swift","RuntimeAppBackend.c","RuntimeAppBackend.h"):
     assert (root/"App"/item).is_file() and item in project
 assert "RUNTIME_QEMU_LINKED=1" not in project
