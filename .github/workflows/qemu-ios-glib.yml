@@ -1,4 +1,4 @@
-name: Runtime GLib core probe v0.0.23
+name: Runtime GLib core probe v0.0.24
 on:
   workflow_dispatch:
     inputs:
@@ -222,6 +222,32 @@ jobs:
           @end
           int main(int argc,char *argv[]){ @autoreleasepool { return UIApplicationMain(argc,argv,nil,NSStringFromClass([RuntimeDelegate class])); } }
           M
+          # Correct Darwin SDK feature detection: a linkable symbol is not enough.
+          python3 - "$SRC/meson.build" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          original = path.read_text()
+          marker = "foreach f : functions\n  if cc.has_function(f)\n"
+          replacement = """foreach f : functions
+            runtime_has_function = cc.has_function(f)
+            if f == 'pipe2' and host_system == 'darwin' and runtime_has_function
+              runtime_has_function = cc.compiles('''
+                #include <unistd.h>
+                int main(void) {
+                  int (*declared_pipe2)(int *, int) = pipe2;
+                  int fds[2];
+                  return declared_pipe2(fds, 0);
+                }
+              ''', args : ['-Werror=unguarded-availability-new'],
+                name : 'pipe2 declared and available in deployment SDK')
+            endif
+            if runtime_has_function
+          """
+          assert original.count(marker) == 1, "GLib source changed; inspect before patching"
+          path.write_text(original.replace(marker, replacement, 1))
+          print("PASS: Darwin pipe2 feature check requires both link and header declaration")
+          PY
           cat >> "$SRC/meson.build" <<'MESON'
           
           # Standalone probe using self-authored test data and public SDKs.
@@ -407,8 +433,8 @@ jobs:
                   "CFBundleDisplayName": "Runtime GLib",
                   "CFBundleExecutable": "RuntimeGLib",
                   "CFBundlePackageType": "APPL",
-                  "CFBundleVersion": "23",
-                  "CFBundleShortVersionString": "0.0.23",
+                  "CFBundleVersion": "24",
+                  "CFBundleShortVersionString": "0.0.24",
                   "CFBundleSupportedPlatforms": ["iPhoneSimulator"],
                   "MinimumOSVersion": "17.0",
                   "UIDeviceFamily": [1, 2],
@@ -451,6 +477,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qemu-ios-glib-v0.0.23-report
+          name: qemu-ios-glib-v0.0.24-report
           path: output/
           retention-days: 7
