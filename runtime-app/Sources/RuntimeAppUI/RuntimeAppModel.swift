@@ -4,6 +4,7 @@ import RuntimeVMConfig
 import RuntimeDiskStore
 import RuntimeVMLifecycle
 import RuntimeDiagnostics
+import AndroidImageLibrary
 
 @MainActor private enum ProcessLaunchGate {
     static var reserved = false
@@ -22,10 +23,12 @@ import RuntimeDiagnostics
     @Published private(set) var catalogWarnings = 0
     private let backend: NativeVMBackend?
     private let workspace: RuntimeWorkspace?
+    let imageCatalog: AndroidImageCatalog?
     private var session: RuntimeVMSession?
     private var polling: Task<Void, Never>?
     public init(root: URL, backend: NativeVMBackend?) {
         self.backend = backend
+        imageCatalog = try? AndroidImageCatalog(root: root.appendingPathComponent("AndroidImages", isDirectory: true))
         do { workspace = try RuntimeWorkspace(root: root) }
         catch { workspace = nil; self.error = String(describing: error) }
     }
