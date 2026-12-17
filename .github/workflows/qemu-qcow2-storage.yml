@@ -1,0 +1,77 @@
+name: Runtime QCOW2 storage manager v0.0.39
+on:
+  workflow_dispatch:
+    inputs:
+      verify_qemu:
+        description: Verify generated images with QEMU tools after local-format tests
+        type: boolean
+        required: true
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: runtime-qcow2-storage
+  cancel-in-progress: false
+jobs:
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test portable storage component
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p output work/disks work/interop
+          INC=runtime-storage/Sources/CRuntimeDisk/include
+          SRC=runtime-storage/Sources/CRuntimeDisk/RuntimeDisk.c
+          cc -std=c11 -Wall -Wextra -Werror -I"$INC" "$SRC" runtime-storage/tests/test_runtime_disk.c -o work/test-runtime-disk
+          cc -std=c11 -Wall -Wextra -Werror -I"$INC" "$SRC" runtime-storage/tests/diskctl.c -o work/diskctl
+          work/test-runtime-disk "$PWD/work/disks" | tee output/local-tests.txt
+          python3 runtime-storage/tests/verify_layout.py work/disks | tee output/layout-tests.txt
+      - name: Install QEMU image tools
+        if: ${{ inputs.verify_qemu }}
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-utils
+          qemu-img --version
+      - name: Verify sparse allocation and persistent writes with independent QEMU tools
+        if: ${{ inputs.verify_qemu }}
+        shell: bash
+        run: |
+          set -euxo pipefail
+          work/diskctl create work/interop runtime.qcow2 8589934592
+          IMG=work/interop/runtime.qcow2
+          work/diskctl info work/interop runtime.qcow2 | tee output/manager-before.json
+          qemu-img info --output=json "$IMG" | tee output/qemu-before.json
+          qemu-img check -f qcow2 "$IMG" | tee output/qemu-check-before.txt
+          qemu-io -f qcow2 -c 'read -P 0 0 512' -c 'write -P 0x5a 0 512' -c 'write -P 0xa5 536870912 512' -c 'flush' "$IMG" 2>&1 | tee output/write.txt
+          # Separate QEMU process, reopen the same file; unallocated data is still zero.
+          qemu-io -f qcow2 -c 'read -P 0x5a 0 512' -c 'read -P 0xa5 536870912 512' -c 'read -P 0 1073741824 512' "$IMG" 2>&1 | tee output/reopen.txt
+          # Some qemu-io versions print verification mismatches without nonzero exit.
+          if grep -Ei 'Pattern verification failed|read failed|write failed|error:' output/write.txt output/reopen.txt; then exit 1; fi
+          qemu-img check -f qcow2 "$IMG" | tee output/qemu-check-after.txt
+          qemu-img info --output=json "$IMG" | tee output/qemu-after.json
+          work/diskctl info work/interop runtime.qcow2 | tee output/manager-after.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          def load(name):return json.loads(Path("output",name).read_text())
+          before,after=load("manager-before.json"),load("manager-after.json")
+          qbefore,qafter=load("qemu-before.json"),load("qemu-after.json")
+          assert qbefore["format"]==qafter["format"]=="qcow2"
+          assert before["virtual_bytes"]==after["virtual_bytes"]==qbefore["virtual-size"]==qafter["virtual-size"]==8589934592
+          assert before["file_bytes"]==262144
+          assert before["file_bytes"]<after["file_bytes"]<16*1024*1024
+          assert qafter["actual-size"]<16*1024*1024
+          print("PASS: 8 GiB virtual size, dynamic host allocation and persistence across reopen")
+          PY
+          echo 'PASS: QEMU independently checked image and verified persisted sector writes' | tee output/interop-results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-qcow2-storage-v0.0.39-report
+          path: output/
+          retention-days: 14
