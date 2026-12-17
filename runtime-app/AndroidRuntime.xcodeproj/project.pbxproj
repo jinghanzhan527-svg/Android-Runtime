@@ -28,12 +28,13 @@
         INFOPLIST_KEY_UILaunchScreen_Generation = YES;
         INFOPLIST_KEY_UIApplicationSupportsMultipleScenes = NO;
         IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-        MARKETING_VERSION = 0.0.45;
-        CURRENT_PROJECT_VERSION = 45;
+        MARKETING_VERSION = 0.0.46;
+        CURRENT_PROJECT_VERSION = 46;
         PRODUCT_BUNDLE_IDENTIFIER = "org.androidruntime.dev";
         PRODUCT_NAME = "$(TARGET_NAME)";
         SWIFT_OBJC_BRIDGING_HEADER = App/RuntimeAppBackend.h;
         SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
         SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
         TARGETED_DEVICE_FAMILY = 2;
         GCC_PREPROCESSOR_DEFINITIONS = ("$(inherited)");
@@ -46,8 +47,8 @@
         INFOPLIST_KEY_UILaunchScreen_Generation = YES;
         INFOPLIST_KEY_UIApplicationSupportsMultipleScenes = NO;
         IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-        MARKETING_VERSION = 0.0.45;
-        CURRENT_PROJECT_VERSION = 45;
+        MARKETING_VERSION = 0.0.46;
+        CURRENT_PROJECT_VERSION = 46;
         PRODUCT_BUNDLE_IDENTIFIER = "org.androidruntime.dev";
         PRODUCT_NAME = "$(TARGET_NAME)";
         SWIFT_OBJC_BRIDGING_HEADER = App/RuntimeAppBackend.h;
