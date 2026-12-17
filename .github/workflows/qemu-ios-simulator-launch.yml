@@ -1,0 +1,492 @@
+name: Runtime QEMU iPad simulator framework launch v0.0.33
+on:
+  workflow_dispatch:
+    inputs:
+      integration_run_id:
+        description: Successful v0.0.32 framework link run
+        type: string
+        required: true
+        default: '49978350347'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: runtime-qemu-ios-simulator-launch
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - name: Inspect SDK and build environment
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p work output
+          test "$(uname -m)" = x86_64
+          uname -m | tee output/sdk-info.txt
+          xcodebuild -version | tee -a output/sdk-info.txt
+          xcrun --sdk iphoneos --show-sdk-version | tee -a output/sdk-info.txt
+          xcrun --sdk iphonesimulator --show-sdk-version | tee -a output/sdk-info.txt
+          command -v pkg-config
+      - uses: actions/download-artifact@v4
+        with:
+          name: qemu-ios-framework-link-v0.0.32-report
+          run-id: ${{ inputs.integration_run_id }}
+          github-token: ${{ github.token }}
+          path: work/integration
+      - name: Verify v0.0.32 link evidence and reuse compatible simulator SDK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          grep -Fx 'PASS: device combined static dependency link' work/integration/integration-results.txt
+          grep -Fx 'PASS: simulator combined static dependency link' work/integration/integration-results.txt
+          grep -Fx 'PASS: QEMU ARM64 TCI shared library compiled and linked' work/integration/integration-results.txt
+          grep -Fx 'PASS: ARM64 iOS framework ABI and no standalone main or host JIT import' work/integration/integration-results.txt
+          grep -Fx 'PASS: SwiftUI device app linked directly to packaged QEMU framework' work/integration/integration-results.txt
+          test -s work/integration/RuntimeCoreProbe-app.tar.gz
+          cp -R work/integration/sdk work/integration/provenance work/integration/sources output/
+          cp work/integration/integration-results.txt output/provenance/v0.0.32-integration-results.txt
+          for mode in device simulator; do
+            ARCH=arm64
+            if [ "$mode" = simulator ]; then ARCH=x86_64; fi
+            for LIB in "output/sdk/$mode/lib/"*.a; do
+              test "$(lipo -archs "$LIB")" = "$ARCH"
+              printf 'PASS: %s -> %s\n' "$LIB" "$ARCH"
+            done
+          done | tee output/archive-architectures.txt
+      - name: Link all prerequisite APIs together with both SDKs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cat > work/link-probe.c <<'C'
+          #include <glib.h>
+          #include <glib-object.h>
+          #include <gmodule.h>
+          #include <pixman.h>
+          #include <libfdt.h>
+          #include <ffi.h>
+          #include <zlib.h>
+          #include <stdint.h>
+          #include <string.h>
+          #define PCRE2_CODE_UNIT_WIDTH 8
+          #include <pcre2.h>
+          int main(void) {
+              int fail=0;
+              GHashTable *table=g_hash_table_new(g_str_hash,g_str_equal);
+              g_hash_table_insert(table,"n",GINT_TO_POINTER(5050));
+              fail |= GPOINTER_TO_INT(g_hash_table_lookup(table,"n"))!=5050;
+              g_hash_table_unref(table);
+              GObject *obj=g_object_new(G_TYPE_OBJECT,NULL);
+              g_object_unref(obj);
+              (void)g_module_supported();
+              uint32_t pixel=0xff112233u;
+              pixman_image_t *image=pixman_image_create_bits(PIXMAN_a8r8g8b8,1,1,&pixel,4);
+              fail |= !image;
+              if(image)pixman_image_unref(image);
+              unsigned char blob[1024] __attribute__((aligned(8)));
+              fail |= fdt_create_empty_tree(blob,sizeof blob)!=0;
+              fail |= fdt_check_header(blob)!=0;
+              ffi_cif cif;
+              fail |= ffi_prep_cif(&cif,FFI_DEFAULT_ABI,0,&ffi_type_void,NULL)!=FFI_OK;
+              int err; PCRE2_SIZE off;
+              pcre2_code *re=pcre2_compile((PCRE2_SPTR)"^ok$",4,0,&err,&off,NULL);
+              fail |= re==NULL;
+              if(re)pcre2_code_free(re);
+              fail |= zlibVersion()==NULL;
+              return fail;
+          }
+          C
+          cp work/link-probe.c output/
+          for mode in device simulator; do
+            SDKNAME=iphoneos
+            TARGET=arm64-apple-ios17.0
+            PLATFORM=IOS
+            if [ "$mode" = simulator ]; then
+              SDKNAME=iphonesimulator
+              TARGET=x86_64-apple-ios17.0-simulator
+              PLATFORM=IOSSIMULATOR
+            fi
+            SDK=$(xcrun --sdk "$SDKNAME" --show-sdk-path)
+            P="$(pwd)/output/sdk/$mode"
+            export PKG_CONFIG_LIBDIR="$P/lib/pkgconfig"
+            unset PKG_CONFIG_PATH
+            pkg-config --modversion glib-2.0 gobject-2.0 gmodule-2.0 pixman-1 libpcre2-8 libffi
+            FLAGS=$(pkg-config --cflags --libs gobject-2.0 gmodule-2.0 pixman-1 libpcre2-8 libffi zlib)
+            xcrun --sdk "$SDKNAME" clang -target "$TARGET" -isysroot "$SDK" -std=gnu11 -O2 work/link-probe.c -I"$P/include/fdt" "$P/lib/libfdt.a" $FLAGS -o "work/probe-$mode"
+            xcrun vtool -show-build "work/probe-$mode" | tee "output/probe-$mode-platform.txt"
+            grep -E "platform[[:space:]]+$PLATFORM$" "output/probe-$mode-platform.txt"
+            otool -L "work/probe-$mode" | tee "output/probe-$mode-linkage.txt"
+            if grep -E '/opt/homebrew/|/usr/local/|Cellar/' "output/probe-$mode-linkage.txt"; then exit 1; fi
+            printf 'PASS: %s combined static dependency link\n' "$mode" | tee -a output/integration-results.txt
+          done
+      - name: Fetch exact QEMU 10.2.0 and configure TCI ARM64 guest for Intel iPad simulator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 --branch v10.2.0 https://github.com/qemu/qemu.git work/qemu
+          test "$(git -C work/qemu rev-parse HEAD)" = 698104725efad4b29079d857dfdebbd804e34c99
+          git -C work/qemu rev-parse HEAD | tee output/qemu-revision.txt
+          cp work/qemu/COPYING output/QEMU-COPYING
+          # Meson project() initializes the target compiler; native code generators
+          # also require a separately registered build-machine C compiler.
+          python3 - <<'PY'
+          from pathlib import Path
+          path=Path("work/qemu/meson.build")
+          src=path.read_text()
+          marker="        version: files('VERSION'))\n"
+          assert src.count(marker)==1, "Unexpected QEMU project declaration"
+          patched=src.replace(marker, marker+"\nadd_languages('c', native: true, required: true)\n",1)
+          path.write_text(patched)
+          # TCI interprets bytecode stored in data pages: no host JIT API or MAP_JIT.
+          header=Path("work/qemu/include/qemu/osdep.h")
+          src=header.read_text()
+          old="#ifdef __APPLE__\nstatic inline void qemu_thread_jit_execute(void)"
+          new="#if defined(__APPLE__) && !defined(CONFIG_TCG_INTERPRETER)\nstatic inline void qemu_thread_jit_execute(void)"
+          assert src.count(old)==1, "Unexpected JIT helper declaration"
+          header.write_text(src.replace(old,new,1))
+          region=Path("work/qemu/tcg/region.c")
+          src=region.read_text()
+          old="#ifdef CONFIG_DARWIN\n    /* Applicable to both iOS and macOS (Apple Silicon). */\n    if (!splitwx) {\n        flags |= MAP_JIT;\n    }\n#endif"
+          new="#if defined(CONFIG_DARWIN) && !defined(CONFIG_TCG_INTERPRETER)\n    /* Native code generation only; TCI uses ordinary non-executable data pages. */\n    if (!splitwx) {\n        flags |= MAP_JIT;\n    }\n#endif"
+          assert src.count(old)==1, "Unexpected MAP_JIT allocation block"
+          region.write_text(src.replace(old,new,1))
+          # Darwin file-system geometry is also needed for regular files.
+          block=Path("work/qemu/block/file-posix.c")
+          src=block.read_text()
+          old="#include <sys/ioctl.h>\n#if defined(HAVE_HOST_BLOCK_DEVICE)\n#include <paths.h>\n#include <sys/param.h>\n#include <sys/mount.h>"
+          new="#include <sys/ioctl.h>\n#include <sys/param.h>\n#include <sys/mount.h>\n#if defined(HAVE_HOST_BLOCK_DEVICE)\n#include <paths.h>"
+          assert src.count(old)==1, "Unexpected Darwin file-posix headers"
+          block.write_text(src.replace(old,new,1))
+          # Shared framework consumers require position-independent QEMU objects.
+          path=Path("work/qemu/meson.build")
+          src=path.read_text()
+          old="'b_staticpic=false'"
+          assert src.count(old)==1, "Unexpected static PIC project default"
+          src=src.replace(old,"'b_staticpic=true'",1)
+          anchor="  if target.endswith('-softmmu')\n    execs = [{"
+          assert src.count(anchor)==1, "Unexpected system executable declaration"
+          addition="""  if target == 'aarch64-softmmu'
+              shared_library('RuntimeQEMU', files('system/runtime-bridge.c'),
+                install: false,
+                build_by_default: false,
+                c_args: c_args,
+                dependencies: arch_deps + [sdl],
+                objects: lib.extract_all_objects(recursive: true),
+                link_depends: [block_syms, qemu_syms],
+                link_args: link_args + ['-Wl,-headerpad_max_install_names'])
+            endif
+
+          """
+          path.write_text(src.replace(anchor, addition+anchor,1))
+          bridge=Path("work/qemu/system/runtime-bridge.c")
+          bridge.write_text("""#include "qemu/osdep.h"
+          #include "system/system.h"
+          #ifndef CONFIG_TCG_INTERPRETER
+          #error RuntimeQEMU requires TCI
+          #endif
+          /* The standalone entry point is deliberately excluded. */
+          int (*qemu_main)(void);
+          unsigned int runtime_qemu_abi_version(void) { return 1; }
+          int runtime_qemu_is_tci(void) { return 1; }
+          """)
+          PY
+          git -C work/qemu diff -- meson.build | tee output/qemu-framework-meson.patch
+          cp work/qemu/system/runtime-bridge.c output/
+          git -C work/qemu diff -- include/qemu/osdep.h tcg/region.c | tee output/qemu-tci-no-jit.patch
+          git -C work/qemu diff -- block/file-posix.c | tee output/qemu-darwin-statfs-header.patch
+          python3 -m venv work/venv
+          work/venv/bin/python -m pip install --disable-pip-version-check meson==1.8.2 ninja==1.11.1.4
+          ROOT="$(pwd)"
+          P="$ROOT/output/sdk/simulator"
+          B="$ROOT/work/ios-tools"
+          SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          mkdir -p "$B" work/qemu/build-ios
+          CC_REAL="$(xcrun --sdk iphonesimulator --find clang)"
+          CXX_REAL="$(xcrun --sdk iphonesimulator --find clang++)"
+          printf '#!/bin/sh\nexec "%s" -target x86_64-apple-ios17.0-simulator -isysroot "%s" "$@"\n' "$CC_REAL" "$SDK" > "$B/ios-cc"
+          printf '#!/bin/sh\nexec "%s" -target x86_64-apple-ios17.0-simulator -isysroot "%s" "$@"\n' "$CXX_REAL" "$SDK" > "$B/ios-cxx"
+          PKG_REAL="$(command -v pkg-config)"
+          printf '#!/bin/sh\nunset PKG_CONFIG_PATH\nexport PKG_CONFIG_LIBDIR="%s/lib/pkgconfig"\nexec "%s" "$@"\n' "$P" "$PKG_REAL" > "$B/ios-pkg-config"
+          MACSDK="$(xcrun --sdk macosx --show-sdk-path)"
+          HOST_REAL="$(xcrun --sdk macosx --find clang)"
+          printf '#!/bin/sh\nexec "%s" -target x86_64-apple-macos14.0 -isysroot "%s" "$@"\n' "$HOST_REAL" "$MACSDK" > "$B/macos-cc"
+          chmod +x "$B/"*
+          cat > work/statfs-probe.c <<'C'
+          #include <sys/param.h>
+          #include <sys/mount.h>
+          int main(void) {
+            struct statfs s;
+            return fstatfs(0, &s);
+          }
+          C
+          "$B/ios-cc" -Werror=implicit-function-declaration work/statfs-probe.c -o work/statfs-probe
+          xcrun vtool -show-build work/statfs-probe | tee output/statfs-probe-platform.txt
+          grep -E 'platform[[:space:]]+IOSSIMULATOR$' output/statfs-probe-platform.txt
+          echo 'PASS: public Darwin statfs declarations and simulator linkage' | tee -a output/integration-results.txt
+          cat > work/native-compiler-probe.c <<'C'
+          #include <TargetConditionals.h>
+          #include <stdio.h>
+          #if !TARGET_OS_OSX || !defined(__x86_64__)
+          #error Build machine compiler must target Intel macOS
+          #endif
+          int main(void) { puts("PASS: native Intel macOS compiler executed"); return 0; }
+          C
+          "$B/macos-cc" work/native-compiler-probe.c -o work/native-compiler-probe
+          work/native-compiler-probe | tee output/native-compiler-probe.txt
+          xcrun vtool -show-build work/native-compiler-probe | tee output/native-compiler-platform.txt
+          export AR="$(xcrun --sdk iphonesimulator --find ar)"
+          export NM="$(xcrun --sdk iphonesimulator --find nm)"
+          export STRIP="$(xcrun --sdk iphonesimulator --find strip)"
+          export RANLIB="$(xcrun --sdk iphonesimulator --find ranlib)"
+          export PKG_CONFIG="$B/ios-pkg-config"
+          unset PKG_CONFIG_LIBDIR PKG_CONFIG_PATH
+          cd work/qemu/build-ios
+          ../configure \
+            --cross-prefix="$B/ios-" --cc="$B/ios-cc" --cxx="$B/ios-cxx" --objcc="$B/ios-cc" \
+            --host-cc="$B/macos-cc" --cpu=x86_64 \
+            --python="$ROOT/work/venv/bin/python" --ninja="$ROOT/work/venv/bin/ninja" \
+            --extra-cflags="-I$P/include/fdt" --extra-ldflags="-L$P/lib" \
+            --without-default-features --target-list=aarch64-softmmu \
+            --enable-system --enable-tcg --enable-tcg-interpreter --enable-pixman --enable-fdt=system \
+            --disable-kvm --disable-hvf --disable-cocoa --disable-user --disable-plugins --disable-modules \
+            --disable-gio --disable-capstone --audio-drv-list= --disable-werror --disable-gtk --disable-sdl \
+            --disable-vnc --disable-docs --disable-tools --disable-guest-agent --disable-slirp --disable-install-blobs \
+            2>&1 | tee "$ROOT/output/qemu-configure.txt"
+          grep -E 'TCG backend[[:space:]]*:[[:space:]]*TCI([[:space:]]|$)' "$ROOT/output/qemu-configure.txt"
+          grep -E 'tcg_interpreter[[:space:]]*:[[:space:]]*true' "$ROOT/output/qemu-configure.txt"
+          grep -E 'HVF support[[:space:]]*:[[:space:]]*NO([[:space:]]|$)' "$ROOT/output/qemu-configure.txt"
+          grep -E 'fdt support[[:space:]]*:[[:space:]]*YES([[:space:]]|$)' "$ROOT/output/qemu-configure.txt"
+          # Meson boolean true generates a bare #define; integer 1 is also valid.
+          grep -E '^#define[[:space:]]+CONFIG_TCG_INTERPRETER([[:space:]]+1)?[[:space:]]*$' config-host.h | tee "$ROOT/output/tci-config-macro.txt"
+          test -s build.ninja
+          grep -E 'C compiler for the build machine:.*macos-cc' "$ROOT/output/qemu-configure.txt"
+          test -s config-meson.native
+          grep -F 'macos-cc' config-meson.native
+          "$ROOT/work/venv/bin/ninja" -t targets all > "$ROOT/output/qemu-targets.txt"
+          grep -E '^libRuntimeQEMU\.dylib:' "$ROOT/output/qemu-targets.txt"
+          "$ROOT/work/venv/bin/ninja" -j2 target/hexagon/gen_semantics 2>&1 | tee "$ROOT/output/native-generator-build.txt"
+          xcrun vtool -show-build target/hexagon/gen_semantics | tee "$ROOT/output/native-generator-platform.txt"
+          grep -E 'platform[[:space:]]+MACOS$' "$ROOT/output/native-generator-platform.txt"
+          echo 'PASS: QEMU native build-machine generator compiled for macOS' | tee -a "$ROOT/output/integration-results.txt"
+          echo 'PASS: QEMU ARM64 guest TCI simulator framework configured (not compiled)' | tee -a "$ROOT/output/integration-results.txt"
+      - name: Build the in-process iPad simulator framework
+        timeout-minutes: 22
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ROOT="$(pwd)"
+          cd work/qemu/build-ios
+          NINJA="$ROOT/work/venv/bin/ninja"
+          "$NINJA" -n libRuntimeQEMU.dylib > "$ROOT/output/qemu-build-plan.txt"
+          wc -l "$ROOT/output/qemu-build-plan.txt"
+          "$NINJA" -j3 -k3 libRuntimeQEMU.dylib 2>&1 | tee "$ROOT/output/qemu-framework-build.txt"
+          test -s libRuntimeQEMU.dylib
+          echo 'PASS: QEMU ARM64 guest TCI simulator library compiled and linked' | tee -a "$ROOT/output/integration-results.txt"
+      - name: Package framework and verify its Mach-O ABI
+        shell: bash
+        run: |
+          set -euxo pipefail
+          APP="$PWD/work/RuntimeCoreProbe.app"
+          FW="$APP/Frameworks/RuntimeQEMU.framework"
+          mkdir -p "$FW/Headers" "$FW/Modules"
+          cp work/qemu/build-ios/libRuntimeQEMU.dylib "$FW/RuntimeQEMU"
+          xcrun install_name_tool -id @rpath/RuntimeQEMU.framework/RuntimeQEMU "$FW/RuntimeQEMU"
+          file "$FW/RuntimeQEMU" | tee output/framework-file.txt
+          grep -F 'dynamically linked shared library' output/framework-file.txt
+          test "$(lipo -archs "$FW/RuntimeQEMU")" = x86_64
+          xcrun vtool -show-build "$FW/RuntimeQEMU" | tee output/framework-platform.txt
+          grep -E 'platform[[:space:]]+IOSSIMULATOR$' output/framework-platform.txt
+          otool -L "$FW/RuntimeQEMU" | tee output/framework-linkage.txt
+          grep -F '@rpath/RuntimeQEMU.framework/RuntimeQEMU' output/framework-linkage.txt
+          if grep -E '/opt/homebrew/|/usr/local/|Cellar/' output/framework-linkage.txt; then exit 1; fi
+          xcrun nm -u "$FW/RuntimeQEMU" > output/framework-undefined-symbols.txt
+          if grep -F pthread_jit_write_protect_np output/framework-undefined-symbols.txt; then exit 1; fi
+          xcrun nm -gU "$FW/RuntimeQEMU" > output/framework-exported-symbols.txt
+          for symbol in runtime_qemu_abi_version runtime_qemu_is_tci qemu_init qemu_main_loop qemu_cleanup; do
+            grep -E "[[:space:]]_$symbol$" output/framework-exported-symbols.txt
+          done
+          if grep -E '[[:space:]]_main$' output/framework-exported-symbols.txt; then exit 1; fi
+          cat > "$FW/Headers/RuntimeQEMU.h" <<'C'
+          #ifndef RUNTIME_QEMU_H
+          #define RUNTIME_QEMU_H
+          #ifdef __cplusplus
+          extern "C" {
+          #endif
+          unsigned int runtime_qemu_abi_version(void);
+          int runtime_qemu_is_tci(void);
+          #ifdef __cplusplus
+          }
+          #endif
+          #endif
+          C
+          cat > "$FW/Modules/module.modulemap" <<'MAP'
+          framework module RuntimeQEMU {
+            umbrella header "RuntimeQEMU.h"
+            export *
+          }
+          MAP
+          python3 - <<'PY'
+          from pathlib import Path
+          import plistlib
+          app=Path("work/RuntimeCoreProbe.app")
+          fw=app/"Frameworks/RuntimeQEMU.framework"
+          common={"CFBundleShortVersionString":"0.0.33","CFBundleVersion":"33","MinimumOSVersion":"17.0","CFBundleSupportedPlatforms":["iPhoneSimulator"]}
+          with (fw/"Info.plist").open("wb") as f:
+              plistlib.dump(dict(common,CFBundleExecutable="RuntimeQEMU",CFBundleIdentifier="org.runtimelab.qemucore",CFBundleName="RuntimeQEMU",CFBundlePackageType="FMWK"),f)
+          with (app/"Info.plist").open("wb") as f:
+              plistlib.dump(dict(common,CFBundleExecutable="RuntimeCoreProbe",CFBundleIdentifier="org.runtimelab.coreprobe",CFBundleName="RuntimeCoreProbe",CFBundlePackageType="APPL",UIDeviceFamily=[2],CFBundleDisplayName="Runtime Core Probe",UILaunchScreen={}),f)
+          PY
+          echo 'PASS: Intel simulator framework ABI and no standalone main or host JIT import' | tee -a output/integration-results.txt
+      - name: Compile and link SwiftUI simulator runtime probe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          APP="$PWD/work/RuntimeCoreProbe.app"
+          cat > output/RuntimeCoreProbe.swift <<'SWIFT'
+          import SwiftUI
+          import Foundation
+          import Darwin
+          import RuntimeQEMU
+
+          @main struct RuntimeCoreProbe: App {
+              var body: some Scene {
+                  WindowGroup { ProbeView() }
+              }
+          }
+
+          struct ProbeView: View {
+              @State private var status = "Testing…"
+              var body: some View {
+                  VStack(alignment: .leading, spacing: 12) {
+                      Text("Runtime Core Probe").font(.title)
+                      Text(status).font(.system(.body, design: .monospaced))
+                      Text("Simulator runtime only. No guest has been started.")
+                          .foregroundStyle(.secondary)
+                  }
+                  .padding()
+                  .task { runProbe() }
+              }
+
+              @MainActor private func runProbe() {
+                  let abi = runtime_qemu_abi_version()
+                  let tci = runtime_qemu_is_tci()
+                  var lines = ["ABI=\(abi)", "TCI=\(tci)"]
+                  let framework = Bundle.main.bundleURL
+                      .appendingPathComponent("Frameworks/RuntimeQEMU.framework/RuntimeQEMU")
+                  var symbolsOK = false
+                  if let library = dlopen(framework.path, RTLD_NOW | RTLD_LOCAL) {
+                      let required = ["qemu_init", "qemu_main_loop", "qemu_cleanup"]
+                      symbolsOK = required.allSatisfy { name in
+                          name.withCString { dlsym(library, $0) != nil }
+                      }
+                      dlclose(library)
+                  }
+                  lines.append("QEMU_SYMBOLS=\(symbolsOK ? 1 : 0)")
+                  let passed = abi == 1 && tci == 1 && symbolsOK
+                  lines.append(passed ? "PASS: runtime framework ABI and QEMU symbols" : "FAIL: runtime framework check")
+                  let report = lines.joined(separator: "\n") + "\n"
+                  do {
+                      let dir = try FileManager.default.url(for: .documentDirectory,
+                          in: .userDomainMask, appropriateFor: nil, create: true)
+                      try report.write(to: dir.appendingPathComponent("runtime-results.txt"),
+                          atomically: true, encoding: .utf8)
+                      status = report
+                  } catch {
+                      status = "FAIL: \(error)"
+                  }
+              }
+          }
+          SWIFT
+          SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          xcrun --sdk iphonesimulator swiftc -parse-as-library -target x86_64-apple-ios17.0-simulator -sdk "$SDK" \
+            -F "$APP/Frameworks" -framework RuntimeQEMU \
+            -Xlinker -rpath -Xlinker '@executable_path/Frameworks' \
+            output/RuntimeCoreProbe.swift -o "$APP/RuntimeCoreProbe"
+          test "$(lipo -archs "$APP/RuntimeCoreProbe")" = x86_64
+          xcrun vtool -show-build "$APP/RuntimeCoreProbe" | tee output/app-platform.txt
+          grep -E 'platform[[:space:]]+IOSSIMULATOR$' output/app-platform.txt
+          otool -L "$APP/RuntimeCoreProbe" | tee output/app-linkage.txt
+          grep -F '@rpath/RuntimeQEMU.framework/RuntimeQEMU' output/app-linkage.txt
+          xcrun nm -u "$APP/RuntimeCoreProbe" | tee output/app-undefined-symbols.txt
+          grep -F '_runtime_qemu_abi_version' output/app-undefined-symbols.txt
+          grep -F '_runtime_qemu_is_tci' output/app-undefined-symbols.txt
+          tar -czf output/RuntimeCoreProbe-app.tar.gz -C work RuntimeCoreProbe.app
+          tar -tzf output/RuntimeCoreProbe-app.tar.gz > output/app-archive-files.txt
+          echo 'PASS: SwiftUI simulator app linked directly to packaged QEMU framework' | tee -a output/integration-results.txt
+      - name: Select an available iPad simulator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          xcrun simctl list devices available -j | tee output/simulator-devices.json > work/devices.json
+          python3 - <<'PY' > work/udid
+          import json, re
+          devices = json.load(open("work/devices.json"))["devices"]
+          candidates = []
+          for runtime, entries in devices.items():
+              if ".iOS-" not in runtime:
+                  continue
+              version = tuple(int(n) for n in re.findall(r"\d+", runtime.split(".iOS-")[-1]))
+              for device in entries:
+                  if device.get("isAvailable") and device["name"].startswith("iPad"):
+                      candidates.append((version, device["name"], device["udid"]))
+          if not candidates:
+              raise SystemExit("No available iPad simulator")
+          print(max(candidates)[2])
+          PY
+          cat work/udid | tee output/simulator-udid.txt
+      - name: Sign locally, launch, and verify real Swift to C calls
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euxo pipefail
+          APP="$PWD/work/RuntimeCoreProbe.app"
+          FW="$APP/Frameworks/RuntimeQEMU.framework"
+          plutil -lint "$FW/Info.plist" "$APP/Info.plist"
+          codesign --force --sign - "$FW"
+          codesign --force --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          UDID=$(cat work/udid)
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch --terminate-running-process "$UDID" org.runtimelab.coreprobe | tee output/launch.txt
+          DATA=$(xcrun simctl get_app_container "$UDID" org.runtimelab.coreprobe data)
+          REPORT="$DATA/Documents/runtime-results.txt"
+          for i in $(seq 1 30); do
+            if [ -s "$REPORT" ]; then break; fi
+            sleep 2
+          done
+          test -s "$REPORT"
+          cp "$REPORT" output/runtime-results.txt
+          cat output/runtime-results.txt
+          grep -Fx 'ABI=1' output/runtime-results.txt
+          grep -Fx 'TCI=1' output/runtime-results.txt
+          grep -Fx 'QEMU_SYMBOLS=1' output/runtime-results.txt
+          grep -Fx 'PASS: runtime framework ABI and QEMU symbols' output/runtime-results.txt
+          if grep -q '^FAIL:' output/runtime-results.txt; then exit 1; fi
+          xcrun simctl io "$UDID" screenshot output/runtime-qemu.png || echo "Screenshot unavailable"
+          echo 'PASS: iPad simulator launched SwiftUI and executed framework ABI calls' | tee -a output/integration-results.txt
+          echo 'NOTE: Intel simulator test only; no ARM64 device installation, guest boot, or Android compatibility verified.' | tee -a output/integration-results.txt
+      - name: Shutdown simulator and collect available launch diagnostics
+        if: always()
+        shell: bash
+        run: |
+          if [ -s work/udid ]; then
+            UDID=$(cat work/udid)
+            xcrun simctl spawn "$UDID" log show --last 5m --predicate 'process == "RuntimeCoreProbe"' > output/simulator-app-log.txt 2>&1 || true
+            xcrun simctl shutdown "$UDID" || true
+          fi
+      - name: Collect build diagnostics
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p output/qemu-diagnostics
+          for f in config.log config-host.mak config-host.h config.status cross.ini config-meson.cross config-meson.native meson-logs/meson-log.txt meson-info/intro-buildoptions.json; do
+            if [ -f "work/qemu/build-ios/$f" ]; then cp "work/qemu/build-ios/$f" "output/qemu-diagnostics/$(basename "$f")"; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-ios-simulator-launch-v0.0.33-report
+          path: output/
+          retention-days: 7
