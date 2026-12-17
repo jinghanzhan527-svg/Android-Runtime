@@ -146,6 +146,10 @@ actor RuntimeWorkspace {
         try await profiles.update(profile, expectedRevision: profile.revision)
     }
 
+    func acquireAndroidData(_ id: UUID) async throws -> DiskLease {
+        try await disks.acquire(id)
+    }
+
     func prepare(_ profile: VMProfile, executable: URL) async throws -> VMPreparedLaunch {
         let stored = try await profiles.load(profile.id)
         guard stored == profile else { throw VMConfigError.conflict }
