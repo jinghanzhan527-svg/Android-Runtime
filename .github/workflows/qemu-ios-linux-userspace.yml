@@ -12,6 +12,11 @@ on:
         type: boolean
         required: true
         default: true
+      verified_linux_run_id:
+        description: Reuse successful Linux payload (falls back to reference test if expired)
+        type: string
+        required: false
+        default: '49999862130'
       backup_release_tag:
         description: Optional private release tag containing the exact backup ZIP after Actions artifact expiration
         type: string
@@ -29,7 +34,37 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.verified_linux_run_id != '' }}
+        id: cached_payload
+        continue-on-error: true
+        with:
+          name: linux-verified-payload-v0.0.37
+          run-id: ${{ inputs.verified_linux_run_id }}
+          github-token: ${{ github.token }}
+          path: work/cached-payload
+      - name: Validate the exact known-good Linux payload or fall back
+        id: cache
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p output
+          if [ -d work/cached-payload ] && (
+            cd work/cached-payload
+            printf '%s\n' 'acb635444e1e736363865c903225e739010ad79e1db51caa17b8f6aa363124a6  linux.Image' 'e97a3d13fba360e0359d0666f7e64fa052fe79bd15cc9bc7d6305eefc4b8dce3  linux-initramfs.cpio.gz' | sha256sum -c -
+          ) && grep -Fx 'PASS: Linux reached PID 1 and shut down on reference QEMU; iPad runtime not yet tested' work/cached-payload/reference-results.txt; then
+            mkdir -p payload
+            cp work/cached-payload/linux.Image work/cached-payload/linux-initramfs.cpio.gz work/cached-payload/reference-results.txt payload/
+            (cd payload && sha256sum linux.Image linux-initramfs.cpio.gz > SHA256SUMS)
+            cp payload/reference-results.txt output/reference-results.txt
+            echo 'Reused the exact SHA-256-verified reference payload' | tee output/cache-results.txt
+            echo usable=true >> "$GITHUB_OUTPUT"
+          else
+            echo 'No matching cached payload: run full reference test' | tee output/cache-results.txt
+            echo usable=false >> "$GITHUB_OUTPUT"
+          fi
       - name: Install host-only image tools and reference QEMU
+        if: steps.cache.outputs.usable != 'true' 
         shell: bash
         run: |
           set -euxo pipefail
@@ -37,6 +72,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libarchive-tools zstd lz4 lzop qemu-system-arm
           qemu-system-aarch64 --version
       - name: Prepare versioned Alpine ARM64 kernel and minimal initramfs
+        if: steps.cache.outputs.usable != 'true'
         timeout-minutes: 4
         shell: bash
         run: |
@@ -151,6 +187,7 @@ jobs:
           python3 output/prepare-linux.py | tee output/linux-preparation.txt
           shasum -a 256 work/RuntimeGuestProbe.app/linux.Image work/RuntimeGuestProbe.app/linux-initramfs.cpio.gz | tee output/linux-input-sha256.txt
       - name: Prove the prepared Linux payload boots on reference QEMU
+        if: steps.cache.outputs.usable != 'true'
         timeout-minutes: 2
         shell: bash
         run: |
@@ -161,6 +198,7 @@ jobs:
           if grep -E 'RUNTIME_LINUX_USERSPACE_FAIL|Kernel panic' output/reference-serial-normalized.txt; then exit 1; fi
           echo 'PASS: Linux reached PID 1 and shut down on reference QEMU; iPad runtime not yet tested' | tee output/reference-results.txt
       - name: Stage verified payload only
+        if: steps.cache.outputs.usable != 'true'
         shell: bash
         run: |
           set -euxo pipefail
@@ -173,7 +211,7 @@ jobs:
           name: linux-verified-payload-v0.0.37
           path: payload/
           compression-level: 1
-          retention-days: 1
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -194,6 +232,35 @@ jobs:
           test "$(uname -m)" = x86_64
           xcodebuild -version | tee output/sdk-info.txt
           xcrun --sdk iphonesimulator --show-sdk-version | tee -a output/sdk-info.txt
+      - name: Start iPad simulator before downloading or compiling the app
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euxo pipefail
+          xcrun simctl list devices available -j > output/simulator-devices.json
+          python3 - <<'PY' > work/udid
+          import json,re
+          candidates=[]
+          for runtime, devices in json.load(open("output/simulator-devices.json"))["devices"].items():
+              if ".iOS-" not in runtime: continue
+              version=tuple(map(int,re.findall(r"\d+",runtime.split(".iOS-")[-1])))
+              for d in devices:
+                  if d.get("isAvailable") and d["name"].startswith("iPad"):
+                      # Prefer already-booted, then standard iPad (A16), then latest SDK.
+                      candidates.append((d["state"]=="Booted",d["name"]=="iPad (A16)",version,d["name"],d["udid"]))
+          if not candidates: raise SystemExit("No available iPad simulator")
+          print(max(candidates)[-1])
+          PY
+          UDID=$(cat work/udid)
+          if ! python3 - "$UDID" <<'PY'
+          import sys,json
+          data=json.load(open("output/simulator-devices.json"))["devices"]
+          d=next(d for ds in data.values() for d in ds if d["udid"]==sys.argv[1])
+          sys.exit(0 if d["state"]=="Booted" else 1)
+          PY
+          then
+            xcrun simctl boot "$UDID"
+          fi
       - uses: actions/download-artifact@v4
         if: ${{ inputs.backup_release_tag == '' }}
         with:
@@ -548,29 +615,16 @@ jobs:
           codesign --force --sign - "$APP"
           codesign --verify --deep --strict "$APP"
           echo 'PASS: small guest probe compiled and linked against reused framework' | tee -a output/integration-results.txt
-      - name: Boot one iPad simulator and run separate guest processes
-        timeout-minutes: 7
+      - name: Wait for simulator and run the two guest tests
+        timeout-minutes: 10
         env:
           TEST_LINUX: ${{ inputs.test_linux }}
         shell: bash
         run: |
           set -euxo pipefail
-          xcrun simctl list devices available -j > output/simulator-devices.json
-          python3 - <<'PY' > work/udid
-          import json,re
-          candidates=[]
-          for runtime, devices in json.load(open("output/simulator-devices.json"))["devices"].items():
-              if ".iOS-" not in runtime: continue
-              version=tuple(map(int,re.findall(r"\d+",runtime.split(".iOS-")[-1])))
-              for d in devices:
-                  if d.get("isAvailable") and d["name"].startswith("iPad"):
-                      candidates.append((version,d["name"],d["udid"]))
-          if not candidates: raise SystemExit("No available iPad simulator")
-          print(max(candidates)[2])
-          PY
           UDID=$(cat work/udid)
           BUNDLE=org.runtimelab.guestprobe
-          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl bootstatus "$UDID"
           xcrun simctl install "$UDID" "$PWD/work/RuntimeGuestProbe.app"
           DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
           run_probe() {
