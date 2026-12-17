@@ -1,0 +1,68 @@
+# Android Runtime App · v0.0.43
+
+First integrated SwiftUI iPad app shell in the repository, connecting the
+actual v0.0.39 storage, v0.0.40 profile/planner, v0.0.41 lifecycle and
+v0.0.42 diagnostics packages.
+
+## App functionality (source; Xcode validation still pending)
+
+- Private, persistent profile and QCOW2 disk catalog.
+- Create/edit test VM configuration, select ARM64 ELF or ARM64 Linux Image
+  plus gzip initramfs through the system picker, optionally attach a
+  sparse 1–32 GiB QCOW2 disk.
+- Basic streaming boot-asset header/size checks, UUID filenames, exclusive
+  staging and rollback if profile creation fails. This is not full image
+  verification or Android system-image management.
+- Initialize, resume, pause, graceful shutdown, separately confirmed force
+  stop. One process-wide launch gate; the original QEMU probe and adapter
+  must not both be initialized. No fake success state.
+- Live serial console, observed boot markers, lifecycle and I/O errors.
+  Updates use the v0.0.42 bounded reader; no hard limit on on-disk serial
+  log growth yet.
+- Default unloaded native bridge returns NULL, so configuration and
+  storage remain available but the VM start button is disabled. The default
+  project does **not** contain an Android emulator binary or run QEMU.
+
+## Local tests performed
+
+The Linux portable integration test uses the real C storage, profile
+configuration, lifecycle, and log cores together, with a deliberately mock
+backend. It verifies generated TCI/headless arguments, asynchronous paused
+initialization, resume, pause, shutdown, guest marker detection, and the
+disk lease being held through cleanup. The unlinked bridge is tested to
+return null. ASan/UBSan and project-reference structure checks pass.
+This is not a Swift compiler, simulator or physical-device test.
+
+## Xcode build
+
+When a Mac build environment and quota are available:
+
+    xcodebuild -project runtime-app/AndroidRuntime.xcodeproj \
+      -scheme AndroidRuntime -configuration Debug -sdk iphonesimulator \
+      -destination 'generic/platform=iOS Simulator' \
+      CODE_SIGNING_ALLOWED=NO build
+
+The current project uses the local Swift package at the same directory and
+its sibling packages. The above builds the unlinked App shell only. No
+real Xcode build has yet been performed; Xcode, SwiftUI, and import-flow
+validation remain pending. The manual GitHub workflow has an opt-in Mac
+build (false by default) and was not dispatched.
+
+## Real native backend (deferred)
+
+The adapter in runtime-vm-lifecycle/integration must be compiled in the
+original pinned QEMU 10.2.0 TCI build environment, using its generated
+headers. Link a verified platform-matching adapter object and framework
+together with the core package, not a simulator slice into a device app.
+Embed the exact framework in the App Frameworks build phase and sign it
+for the target. Config/Linked.example.xcconfig illustrates link settings;
+it is not a completed distribution configuration. Do not enable the macro
+until the adapter/framework exist and the linked app has been tested.
+On actual hardware use a legitimate development/signing environment.
+The in-process runtime cannot contain a fatal QEMU abort/exit.
+
+The current app UI is English, iPad-focused, and intentionally exposes
+diagnostics rather than pretending a virtual Android graphical console
+is implemented. Android image and display integration are future work.
+
+Manual portable test: sh runtime-app/tests/run.sh
