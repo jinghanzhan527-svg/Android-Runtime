@@ -1,4 +1,4 @@
-name: Runtime QEMU iPadOS core build v0.0.29
+name: Runtime QEMU iPadOS core build v0.0.30
 on:
   workflow_dispatch:
     inputs:
@@ -202,7 +202,8 @@ jobs:
           grep -E 'tcg_interpreter[[:space:]]*:[[:space:]]*true' "$ROOT/output/qemu-configure.txt"
           grep -E 'HVF support[[:space:]]*:[[:space:]]*NO([[:space:]]|$)' "$ROOT/output/qemu-configure.txt"
           grep -E 'fdt support[[:space:]]*:[[:space:]]*YES([[:space:]]|$)' "$ROOT/output/qemu-configure.txt"
-          grep -E '^#define CONFIG_TCG_INTERPRETER[[:space:]]+1$' config-host.h
+          # Meson boolean true generates a bare #define; integer 1 is also valid.
+          grep -E '^#define[[:space:]]+CONFIG_TCG_INTERPRETER([[:space:]]+1)?[[:space:]]*$' config-host.h | tee "$ROOT/output/tci-config-macro.txt"
           test -s build.ninja
           grep -E 'C compiler for the build machine:.*macos-cc' "$ROOT/output/qemu-configure.txt"
           test -s config-meson.native
@@ -261,6 +262,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qemu-ios-core-build-v0.0.29-report
+          name: qemu-ios-core-build-v0.0.30-report
           path: output/
           retention-days: 7
