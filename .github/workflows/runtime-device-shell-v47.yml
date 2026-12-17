@@ -1,0 +1,60 @@
+name: Runtime first physical device shell v0.0.47
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Device compile consumes macOS quota; portable tests cost Linux minutes only"
+        required: true
+        type: choice
+        options:
+          - portable
+          - device-shell
+        default: portable
+permissions:
+  contents: read
+concurrency:
+  group: runtime-device-shell-v47
+  cancel-in-progress: false
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Portable validation through v0.0.47
+        run: bash runtime-validation/run_portable.sh
+  device:
+    needs: portable
+    if: inputs.mode == 'device-shell'
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile unsigned arm64 physical iPad build
+        run: |
+          set -euo pipefail
+          mkdir -p output work
+          xcodebuild -version | tee output/sdk.txt
+          xcrun --sdk iphoneos --show-sdk-version | tee -a output/sdk.txt
+          xcodebuild -project runtime-app/AndroidRuntime.xcodeproj -scheme AndroidRuntime -configuration Debug \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/work/build" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee output/device-build.txt
+      - name: Verify physical platform and package unsigned build for inspection
+        run: |
+          set -euo pipefail
+          APP="$PWD/work/build/Build/Products/Debug-iphoneos/AndroidRuntime.app"
+          test -f "$APP/AndroidRuntime"
+          test "$(lipo -archs "$APP/AndroidRuntime")" = arm64
+          xcrun vtool -show-build "$APP/AndroidRuntime" | tee output/device-platform.txt
+          grep -E 'platform[[:space:]]+IOS$' output/device-platform.txt
+          otool -L "$APP/AndroidRuntime" | tee output/device-linkage.txt
+          python3 runtime-device/inspect_device_app.py "$APP" | tee output/device-shell-report.json
+          ditto -c -k --keepParent "$APP" output/AndroidRuntime-v0.0.47-arm64-UNSIGNED-NOT-INSTALLABLE.app.zip
+          echo 'Unsigned physical App shell only: requires authorized development signing. QEMU not linked.' > output/INSTALLATION-STATUS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-v47-device-shell-report
+          path: output/
+          retention-days: 7
