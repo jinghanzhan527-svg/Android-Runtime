@@ -1,4 +1,4 @@
-# Android Runtime App · v0.0.44
+# Android Runtime App · v0.0.45
 
 First integrated SwiftUI iPad app shell in the repository, connecting the
 actual v0.0.39 storage, v0.0.40 profile/planner, v0.0.41 lifecycle and
@@ -8,7 +8,12 @@ v0.0.42 diagnostics packages.
 
 - v0.0.44 adds the Android Images library in the sidebar: import, catalog,
   digest verification and removal of private copies. It remains separate
-  from boot profiles; these partition files are not yet attached to VMs.
+  from persistent test VM profiles.
+- v0.0.45 adds the Android development VM sheet. It re-verifies and stages
+  selected boot/init_boot/system/optional vendor images, locks the chosen
+  writable data disk, then routes the prepared arguments into the same native
+  lifecycle. Default build remains unlinked; actual Android boot is untested.
+  See runtime-android-images/VIRT-BOOT.md for the custom virt build contract.
 
 - Private, persistent profile and QCOW2 disk catalog.
 - Create/edit test VM configuration, select ARM64 ELF or ARM64 Linux Image
