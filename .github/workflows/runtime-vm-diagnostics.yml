@@ -1,0 +1,13 @@
+name: Runtime VM diagnostics v0.0.42 (portable tests)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test incremental serial reader and sanitizers
+        run: sh runtime-vm-diagnostics/tests/run.sh
