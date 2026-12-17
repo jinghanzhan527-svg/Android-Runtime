@@ -13,6 +13,17 @@ struct AndroidRuntimeApp: App {
                                                            backend: runtime_app_backend()))
     }
     var body: some Scene {
-        WindowGroup { RuntimeRootView(model: model) }
+        WindowGroup {
+            #if DEBUG && RUNTIME_VALIDATION_SMOKE
+            if let option = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--runtime-validation=") }) {
+                RuntimeValidationView(mode: String(option.dropFirst("--runtime-validation=".count)),
+                                      backend: runtime_app_backend())
+            } else {
+                RuntimeRootView(model: model)
+            }
+            #else
+            RuntimeRootView(model: model)
+            #endif
+        }
     }
 }
