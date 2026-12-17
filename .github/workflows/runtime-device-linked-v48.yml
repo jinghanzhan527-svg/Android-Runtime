@@ -23,9 +23,9 @@ on:
         type: string
         default: '49991070114'
       backup_release_tag:
-        description: "Optional existing private release with exact backup ZIP; leave blank for Actions artifact"
+        description: "Verified private backup release (default); clear only to use the original Actions artifact"
         type: string
-        default: ''
+        default: 'backup-v0.0.35'
 permissions:
   contents: read
   actions: read
