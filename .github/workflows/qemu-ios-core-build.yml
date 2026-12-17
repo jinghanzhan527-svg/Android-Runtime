@@ -1,4 +1,4 @@
-name: Runtime QEMU iPadOS core build v0.0.28
+name: Runtime QEMU iPadOS core build v0.0.29
 on:
   workflow_dispatch:
     inputs:
@@ -136,8 +136,22 @@ jobs:
           assert src.count(marker)==1, "Unexpected QEMU project declaration"
           patched=src.replace(marker, marker+"\nadd_languages('c', native: true, required: true)\n",1)
           path.write_text(patched)
+          # TCI interprets bytecode stored in data pages: no host JIT API or MAP_JIT.
+          header=Path("work/qemu/include/qemu/osdep.h")
+          src=header.read_text()
+          old="#ifdef __APPLE__\nstatic inline void qemu_thread_jit_execute(void)"
+          new="#if defined(__APPLE__) && !defined(CONFIG_TCG_INTERPRETER)\nstatic inline void qemu_thread_jit_execute(void)"
+          assert src.count(old)==1, "Unexpected JIT helper declaration"
+          header.write_text(src.replace(old,new,1))
+          region=Path("work/qemu/tcg/region.c")
+          src=region.read_text()
+          old="#ifdef CONFIG_DARWIN\n    /* Applicable to both iOS and macOS (Apple Silicon). */\n    if (!splitwx) {\n        flags |= MAP_JIT;\n    }\n#endif"
+          new="#if defined(CONFIG_DARWIN) && !defined(CONFIG_TCG_INTERPRETER)\n    /* Native code generation only; TCI uses ordinary non-executable data pages. */\n    if (!splitwx) {\n        flags |= MAP_JIT;\n    }\n#endif"
+          assert src.count(old)==1, "Unexpected MAP_JIT allocation block"
+          region.write_text(src.replace(old,new,1))
           PY
           git -C work/qemu diff -- meson.build | tee output/qemu-native-compiler.patch
+          git -C work/qemu diff -- include/qemu/osdep.h tcg/region.c | tee output/qemu-tci-no-jit.patch
           python3 -m venv work/venv
           work/venv/bin/python -m pip install --disable-pip-version-check meson==1.8.2 ninja==1.11.1.4
           ROOT="$(pwd)"
@@ -188,6 +202,7 @@ jobs:
           grep -E 'tcg_interpreter[[:space:]]*:[[:space:]]*true' "$ROOT/output/qemu-configure.txt"
           grep -E 'HVF support[[:space:]]*:[[:space:]]*NO([[:space:]]|$)' "$ROOT/output/qemu-configure.txt"
           grep -E 'fdt support[[:space:]]*:[[:space:]]*YES([[:space:]]|$)' "$ROOT/output/qemu-configure.txt"
+          grep -E '^#define CONFIG_TCG_INTERPRETER[[:space:]]+1$' config-host.h
           test -s build.ninja
           grep -E 'C compiler for the build machine:.*macos-cc' "$ROOT/output/qemu-configure.txt"
           test -s config-meson.native
@@ -207,6 +222,8 @@ jobs:
           ROOT="$(pwd)"
           cd work/qemu/build-ios
           NINJA="$ROOT/work/venv/bin/ninja"
+          "$NINJA" -j2 libqom.a.p/qom_container.c.o 2>&1 | tee "$ROOT/output/tci-header-probe.txt"
+          echo 'PASS: previously failing QOM object compiled without host JIT API' | tee -a "$ROOT/output/integration-results.txt"
           "$NINJA" -n qemu-system-aarch64 > "$ROOT/output/qemu-build-plan.txt"
           wc -l "$ROOT/output/qemu-build-plan.txt"
           # Bound parallelism and stop after three independent failed commands.
@@ -225,6 +242,9 @@ jobs:
           grep -E 'platform[[:space:]]+IOS$' output/qemu-binary-platform.txt
           otool -L "$BIN" | tee output/qemu-binary-linkage.txt
           if grep -E '/opt/homebrew/|/usr/local/|Cellar/' output/qemu-binary-linkage.txt; then exit 1; fi
+          xcrun nm -u "$BIN" > output/qemu-binary-undefined-symbols.txt
+          if grep -F pthread_jit_write_protect_np output/qemu-binary-undefined-symbols.txt; then exit 1; fi
+          echo 'PASS: TCI binary does not import pthread_jit_write_protect_np' | tee -a output/integration-results.txt
           mkdir -p output/bin
           cp "$BIN" output/bin/qemu-system-aarch64
           shasum -a 256 output/bin/qemu-system-aarch64 | tee output/qemu-binary.sha256
@@ -241,6 +261,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qemu-ios-core-build-v0.0.28-report
+          name: qemu-ios-core-build-v0.0.29-report
           path: output/
           retention-days: 7
