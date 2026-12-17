@@ -601,8 +601,8 @@ jobs:
           xcrun nm -u "$APP/RuntimeCoreProbe" | tee output/app-undefined-symbols.txt
           grep -F '_runtime_qemu_abi_version' output/app-undefined-symbols.txt
           grep -F '_runtime_qemu_is_tci' output/app-undefined-symbols.txt
-          grep -E '[[:space:]]_runtime_qemu_vm_probe$' output/app-undefined-symbols.txt
-          grep -F '_runtime_qemu_vm_probe_native' output/app-undefined-symbols.txt
+          grep -E '(^|[[:space:]])_runtime_qemu_vm_probe[[:space:]]*$' output/app-undefined-symbols.txt
+          grep -E '(^|[[:space:]])_runtime_qemu_vm_probe_native[[:space:]]*$' output/app-undefined-symbols.txt
           tar -czf output/RuntimeCoreProbe-app.tar.gz -C work RuntimeCoreProbe.app
           tar -tzf output/RuntimeCoreProbe-app.tar.gz > output/app-archive-files.txt
           echo 'PASS: SwiftUI simulator app linked directly to packaged QEMU framework' | tee -a output/integration-results.txt
