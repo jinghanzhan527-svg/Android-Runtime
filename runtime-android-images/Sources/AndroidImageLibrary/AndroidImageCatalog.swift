@@ -2,6 +2,8 @@ import Foundation
 import CryptoKit
 import CAndroidImage
 import Darwin
+import RuntimeDiskStore
+import RuntimeVMConfig
 
 public enum AndroidImageRole: UInt32, CaseIterable, Codable, Identifiable, Sendable {
     case boot = 1, initBoot, vendorBoot, system, vendor, product, systemExt, superPartition, vbmeta
@@ -185,8 +187,9 @@ public actor AndroidImageCatalog {
         return (records.sorted { $0.imported > $1.imported }, skipped)
     }
 
-    /// v0.0.44 catalog objects are not referenced by VM profiles yet.
-    /// Future attachment support must add reference/lease protection first.
+    /// Catalog objects are not directly attached to VMs: v0.0.45 stages
+    /// private copies under the actor before starting a launch. Future
+    /// direct-attachment support must add reference/lease protection.
     public func remove(_ id: UUID) throws {
         _ = try load(id)
         try FileManager.default.removeItem(at: directory(id))
@@ -207,5 +210,167 @@ public actor AndroidImageCatalog {
             hash.update(data: data)
         }
         guard count == size, hex(hash.finalize()) == record.sha256 else { throw AndroidImageError.changed }
+    }
+}
+
+public struct AndroidVirtRequest: Sendable {
+    public let boot: UUID
+    public let initBoot: UUID?
+    public let system: UUID
+    public let vendor: UUID?
+    public let data: UUID
+    public let memoryMiB: UInt32
+    public let vcpus: UInt32
+    public let compatibleDevelopmentBuild: Bool
+    public init(boot: UUID, initBoot: UUID?, system: UUID, vendor: UUID?, data: UUID,
+                memoryMiB: UInt32, vcpus: UInt32, compatibleDevelopmentBuild: Bool) {
+        self.boot = boot; self.initBoot = initBoot; self.system = system; self.vendor = vendor
+        self.data = data; self.memoryMiB = memoryMiB; self.vcpus = vcpus
+        self.compatibleDevelopmentBuild = compatibleDevelopmentBuild
+    }
+}
+public enum AndroidVirtError: LocalizedError {
+    case unsupportedBundle, native(Int32)
+    public var errorDescription: String? {
+        switch self {
+        case .unsupportedBundle: return "Use a trusted Android development build explicitly configured for QEMU ARM virt."
+        case .native(let code): return "Android boot preparation failed (code \(code))."
+        }
+    }
+}
+private func virtCancelled(_ context: UnsafeMutableRawPointer?) -> Int32 {
+    Task<Never, Never>.isCancelled ? 1 : 0
+}
+private func optionalCString<T>(_ value: String?, _ body: (UnsafePointer<CChar>?) throws -> T) rethrows -> T {
+    if let value { return try value.withCString { try body($0) } }
+    return try body(nil)
+}
+/// One prepared native launch. Staging and the disk lease are retained
+/// through the worker join by RuntimeVMSession. The serial log is retained
+/// separately for diagnostics.
+public final class AndroidVirtPreparedLaunch: RuntimeLaunchArguments, @unchecked Sendable {
+    public let serialURL: URL
+    private let stage: URL
+    private let data: DiskLease
+    private let lock = NSLock()
+    private var args: rb_argv
+    fileprivate init(serial: URL, stage: URL, data: DiskLease, args: rb_argv) {
+        serialURL = serial; self.stage = stage; self.data = data; self.args = args
+    }
+    public func withArguments<T>(_ body: (Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) throws -> T) throws -> T {
+        lock.lock(); defer { lock.unlock() }
+        guard let argv = args.argv, args.argc > 0 else { throw AndroidVirtError.unsupportedBundle }
+        return try body(args.argc, argv)
+    }
+    deinit {
+        rb_free_argv(&args)
+        data.release()
+        try? FileManager.default.removeItem(at: stage)
+    }
+}
+
+extension AndroidImageCatalog {
+    // Actor executes this without suspension between verification and staging.
+    // The catalog is private; imported source files are never attached directly.
+    private func source(_ id: UUID, role: AndroidImageRole) throws -> FileHandle {
+        let record = try load(id)
+        guard record.role == role else { throw AndroidVirtError.unsupportedBundle }
+        let (handle, size) = try openRegular(directory(id).appendingPathComponent("image.bin"))
+        do {
+            let info = try inspect(handle, role: role)
+            guard info.format == record.format.rawValue, info.logical_bytes == record.logicalBytes,
+                  size == record.fileBytes else { throw AndroidImageError.changed }
+            var hash = SHA256(); var count: UInt64 = 0
+            while let bytes = try handle.read(upToCount: 1024 * 1024), !bytes.isEmpty {
+                try Task.checkCancellation()
+                count += UInt64(bytes.count)
+                guard count <= size else { throw AndroidImageError.changed }
+                hash.update(data: bytes)
+            }
+            guard count == size, hex(hash.finalize()) == record.sha256 else { throw AndroidImageError.changed }
+            try handle.seek(toOffset: 0)
+            return handle
+        } catch {
+            try? handle.close()
+            throw error
+        }
+    }
+    private func newOutput(_ url: URL) throws -> FileHandle {
+        let fd = url.path.withCString { open($0, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600) }
+        guard fd >= 0 else { throw AndroidImageError.system(errno) }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+    private func stagePartition(_ id: UUID, _ role: AndroidImageRole, _ destination: URL) throws {
+        let input = try source(id, role: role); defer { try? input.close() }
+        let output = try newOutput(destination); defer { try? output.close() }
+        let rc = rb_stage_partition(input.fileDescriptor, output.fileDescriptor, virtCancelled, nil)
+        guard rc == 0 else { throw AndroidVirtError.native(rc) }
+        try output.close()
+    }
+
+    /// Experimental direct boot for a developer-built ARM virt bundle only.
+    /// No extraction of super, vendor_boot assembly, stock firmware flashing,
+    /// AVB modification, or assumption of Android framework boot readiness.
+    public func prepareVirt(_ request: AndroidVirtRequest, executable: URL,
+                            stageRoot: URL, logRoot: URL,
+                            data: DiskLease) throws -> AndroidVirtPreparedLaunch {
+        guard request.compatibleDevelopmentBuild, executable.isFileURL,
+              request.data == data.info.id,
+              (1024...2048).contains(request.memoryMiB), request.memoryMiB % 256 == 0,
+              (1...2).contains(request.vcpus) else { throw AndroidVirtError.unsupportedBundle }
+        for root in [stageRoot, logRoot] {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let attrs = try FileManager.default.attributesOfItem(atPath: root.path)
+            guard attrs[.type] as? FileAttributeType == .typeDirectory else { throw AndroidImageError.invalidRecord }
+        }
+        let id = UUID().uuidString.lowercased()
+        let stage = stageRoot.appendingPathComponent(id, isDirectory: true)
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        let serial = logRoot.appendingPathComponent(id + ".log")
+        var success = false, serialCreated = false
+        defer {
+            if !success {
+                try? FileManager.default.removeItem(at: stage)
+                if serialCreated { try? FileManager.default.removeItem(at: serial) }
+            }
+        }
+        let kernel = stage.appendingPathComponent("kernel.Image")
+        let ramdisk = stage.appendingPathComponent("ramdisk")
+        let system = stage.appendingPathComponent("system.raw")
+        let vendor = request.vendor.map { _ in stage.appendingPathComponent("vendor.raw") }
+
+        let boot = try source(request.boot, role: .boot); defer { try? boot.close() }
+        let initBoot = try request.initBoot.map { try source($0, role: .initBoot) }
+        defer { try? initBoot?.close() }
+        let ko = try newOutput(kernel); defer { try? ko.close() }
+        let ro = try newOutput(ramdisk); defer { try? ro.close() }
+        let rc = rb_extract(boot.fileDescriptor, initBoot?.fileDescriptor ?? -1,
+                            ko.fileDescriptor, ro.fileDescriptor, virtCancelled, nil)
+        guard rc == 0 else { throw AndroidVirtError.native(rc) }
+        try ko.close(); try ro.close()
+        try stagePartition(request.system, .system, system)
+        if let vendorID = request.vendor, let vendor { try stagePartition(vendorID, .vendor, vendor) }
+        let log = try newOutput(serial); serialCreated = true; try log.close()
+        try Task.checkCancellation()
+        var args = rb_argv()
+        let build = executable.path.withCString { e in
+            kernel.path.withCString { k in
+                ramdisk.path.withCString { r in
+                    system.path.withCString { s in
+                        optionalCString(vendor?.path) { v in
+                            data.url.path.withCString { d in
+                                serial.path.withCString { l in
+                                    rb_build_argv(e,k,r,s,v,d,l,request.memoryMiB,request.vcpus,&args)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        guard build == 0 else { throw AndroidVirtError.native(build) }
+        success = true
+        return AndroidVirtPreparedLaunch(serial: serial, stage: stage, data: data, args: args)
     }
 }
