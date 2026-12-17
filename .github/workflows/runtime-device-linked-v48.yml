@@ -10,6 +10,14 @@ on:
         options:
           - portable
           - linked-device
+      app_variant:
+        description: "Build the current self-test App in the same Mac job, or the basic v48 linked App"
+        type: choice
+        required: true
+        default: self-test
+        options:
+          - self-test
+          - basic-linked
       integration_run_id:
         description: "Exact successful v0.0.35 build artifact run"
         type: string
@@ -93,7 +101,21 @@ jobs:
           cp work/adapter.o output/framework-report.json output/framework-symbols.txt output/framework-imports.txt output/qemu-revision.txt output/qemu-applied-patches.diff output/runtime-bridge.c output/QEMU-COPYING work/link-kit/
           (cd work/link-kit && shasum -a 256 RuntimeQEMU.framework/RuntimeQEMU adapter.o > SHA256SUMS)
           ditto -c -k --keepParent work/link-kit output/RuntimeQEMU-v0.0.48-arm64-device-link-kit.zip
-      - name: Link the complete App and embed the device framework
+      - name: Build current device self-test App and IPA without a second Mac job
+        if: inputs.app_variant == 'self-test'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          python3 runtime-device/prepare_device_project.py work/link-kit
+          xcodebuild -project runtime-app/AndroidRuntimeDevice.xcodeproj -scheme AndroidRuntimeDevice -configuration Debug \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/work/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee output/device-app-build.txt
+          APP="$PWD/work/build/Build/Products/Debug-iphoneos/AndroidRuntime.app"
+          python3 runtime-device/inspect_development_app.py "$APP" | tee output/device-report.json
+          python3 runtime-device/package_device_ipa.py "$APP" output/AndroidRuntime-v0.0.49-arm64-UNSIGNED.ipa --version 0.0.49 | tee output/ipa-report.json
+          echo 'Unsigned device IPA; authorized signing and actual iPad launch required. Guest execution not tested.' > output/INSTALLATION-STATUS.txt
+      - name: Link the basic App and embed the device framework
+        if: inputs.app_variant == 'basic-linked'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -108,7 +130,7 @@ jobs:
           otool -L "$APP/AndroidRuntime" | tee output/app-linkage.txt
           xcrun vtool -show-build "$APP/AndroidRuntime" | tee output/app-platform.txt
           python3 runtime-device/inspect_linked_app.py "$APP" | tee output/device-linked-report.json
-          ditto -c -k --keepParent "$APP" output/AndroidRuntime-v0.0.48-arm64-UNSIGNED-NOT-INSTALLABLE.app.zip
+          python3 runtime-device/package_device_ipa.py "$APP" output/AndroidRuntime-v0.0.48-arm64-UNSIGNED.ipa --version 0.0.48 | tee output/ipa-report.json
           echo 'Unsigned device build; authorized signing and actual iPad launch required. Guest execution not tested.' > output/INSTALLATION-STATUS.txt
       - name: Collect diagnostics even after a failed build
         if: always()

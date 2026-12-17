@@ -50,7 +50,7 @@ jobs:
           grep -E 'platform[[:space:]]+IOS$' output/device-platform.txt
           otool -L "$APP/AndroidRuntime" | tee output/device-linkage.txt
           python3 runtime-device/inspect_device_app.py "$APP" | tee output/device-shell-report.json
-          ditto -c -k --keepParent "$APP" output/AndroidRuntime-v0.0.47-arm64-UNSIGNED-NOT-INSTALLABLE.app.zip
+          python3 runtime-device/package_device_ipa.py "$APP" output/AndroidRuntime-v0.0.47-arm64-UNSIGNED.ipa --version 0.0.47 | tee output/ipa-report.json
           echo 'Unsigned physical App shell only: requires authorized development signing. QEMU not linked.' > output/INSTALLATION-STATUS.txt
       - uses: actions/upload-artifact@v4
         if: always()
@@ -58,3 +58,4 @@ jobs:
           name: runtime-v47-device-shell-report
           path: output/
           retention-days: 7
+

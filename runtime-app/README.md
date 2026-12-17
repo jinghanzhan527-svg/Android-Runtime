@@ -32,6 +32,13 @@ v0.0.42 diagnostics packages.
   storage remain available but the VM start button is disabled. The default
   project does **not** contain an Android emulator binary or run QEMU.
 
+## v0.0.50 IPA packaging
+
+The device workflows now emit standard unsigned IPA archives ready for
+authorized developer signing tools to inspect. This is tooling only; the
+compiled App keeps its true version, and a signed IPA/device run has not
+been produced or validated. See runtime-device/README.md.
+
 ## v0.0.49 physical device development project
 
 An opt-in generated project embeds and links a verified v48 device kit and

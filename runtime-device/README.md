@@ -26,7 +26,7 @@ Use a legitimate permitted development team and automatic signing in Xcode;
 choose an available bundle identifier if necessary. Run from Xcode. Do not
 share account passwords, certificates, signing keys or provisioning secrets
 in a repository. If a device/account policy disallows development signing,
-obtain permission before proceeding. The unsigned CI ZIP cannot simply be
+obtain permission before proceeding. The unsigned CI package cannot simply be
 opened on iPadOS to install it. Consult Apple's official device workflow:
 https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices
 https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices
@@ -65,8 +65,8 @@ bash runtime-device/build_device_framework.sh
 ```
 
 The workflow preserves the framework/adapter link kit even if the subsequent
-SwiftUI App build fails. Output labeled UNSIGNED-NOT-INSTALLABLE is not an IPA
-and does not install directly. A successful build is not evidence of runtime
+SwiftUI App build fails. Older outputs labeled UNSIGNED-NOT-INSTALLABLE were App-folder ZIPs.
+Current unsigned IPA outputs also do not install directly. A successful build is not evidence of runtime
 behavior. Installation requires appropriate Apple development signing and
 provisioning for the authorized device, including the embedded framework.
 No elevated JIT entitlement, simulator boot or signing secret is requested.
@@ -135,3 +135,56 @@ v49 App without rebuilding QEMU. No CI signing or installation is attempted.
 The full portable suite and synthetic project/packaging tests passed locally.
 The generated Xcode project, Swift UI, framework signing, real device boot and
 guest cleanup still require Apple/device validation.
+
+## v0.0.50 — standard IPA output for Windows-assisted device development
+
+The three existing manual device workflows now produce a standard
+`Payload/AndroidRuntime.app/...` IPA immediately after a successful physical
+App build, instead of an App-folder ZIP. Bundle version numbers remain the
+actual compiled App versions (47 shell, 48 linked App, 49 development App);
+v50 is the packaging/tooling revision, not a claimed new compiled build.
+No Mac run is needed merely to repackage a verified existing device App.
+The v48 framework/adapter link kit is still preserved independently.
+
+Example, from an already-built, unsigned device App directory:
+
+```sh
+python3 runtime-device/package_device_ipa.py AndroidRuntime.app AndroidRuntime-v0.0.49-arm64-UNSIGNED.ipa --version 0.0.49
+```
+
+The packager verifies the appropriate device App, embedded framework and
+built-in guest (where applicable), keeps executable permissions, checks
+archive contents against source hashes, rejects incompatible simulator builds,
+provisioning profiles, unsafe members and overwrites, and reports an IPA
+SHA-256. This is an **unsigned input for legitimate development signing**,
+not an independently installable App. Successful packaging does not prove
+that any third-party development signing tool can sign this exact app.
+
+### Preferred wireless development renewal
+
+The user's Windows PC and iPad can use an existing authorized development
+signing workflow such as AltStore Classic with AltServer. According to
+AltStore documentation, after initial authorized setup, the computer and
+device on the same Wi-Fi can refresh apps without a cable while AltServer
+is running. Background renewal is a best-effort operation, not a guarantee.
+A failed refresh or an expired profile may require manual action or a cable.
+Free Personal Team device development profiles expire after seven days.
+
+- https://faq.altstore.io/altstore-classic/altserver
+- https://developer.apple.com/tw/help/account/basics/about-your-developer-account
+
+No Apple credential, device pairing record, signing private key, or
+authentication token is requested or put into CI. No network service is
+exposed to the Internet for automatic device access. An appropriately
+authorized Apple Account and device configuration remain prerequisites.
+CI produces an unsigned IPA; it cannot remotely install to an arbitrary iPad.
+Actual signing, installation, launch, background renewal and QEMU device
+execution remain untested.
+
+The preferred first full build is v48 linked-device with app_variant=self-test
+(default): build the Framework, preserve the link kit, and build the current
+v49 device self-test IPA in the *same Mac job*. The basic-linked variant is
+optional; v49 device-project can retry the App alone using a saved kit.
+v47 device-shell is an optional quicker UI/installation check only and does
+not emulate a guest. Do not dispatch any workflow until the user has approved
+using available runner quota.

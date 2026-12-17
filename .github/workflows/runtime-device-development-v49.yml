@@ -79,7 +79,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee output/device-build.txt
           APP="$PWD/work/build/Build/Products/Debug-iphoneos/AndroidRuntime.app"
           python3 runtime-device/inspect_development_app.py "$APP" | tee output/device-report.json
-          ditto -c -k --keepParent "$APP" output/AndroidRuntime-v0.0.49-arm64-UNSIGNED-NOT-INSTALLABLE.app.zip
+          python3 runtime-device/package_device_ipa.py "$APP" output/AndroidRuntime-v0.0.49-arm64-UNSIGNED.ipa --version 0.0.49 | tee output/ipa-report.json
           echo 'Xcode-built unsigned inspection artifact only. Authorized development signing and physical launch remain required.' > output/INSTALLATION-STATUS.txt
       - uses: actions/upload-artifact@v4
         if: always()
