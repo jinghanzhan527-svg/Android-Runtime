@@ -1,0 +1,38 @@
+name: Runtime VM profile and launch planning v0.0.40
+on:
+  workflow_dispatch:
+    inputs:
+      test_swift:
+        description: Also run Swift package tests if a compatible toolchain is installed
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+jobs:
+  config:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run portable config validator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p output work
+          cc -std=c11 -Wall -Wextra -Werror -Iruntime-vm-config/Sources/CRuntimeVMConfig/include runtime-vm-config/Sources/CRuntimeVMConfig/RuntimeVMConfig.c runtime-vm-config/tests/test_vm_config.c -o work/test-vm-config
+          work/test-vm-config | tee output/config-tests.txt
+      - name: Build and exercise profile store and disk lease integration
+        if: ${{ inputs.test_swift }}
+        shell: bash
+        run: |
+          set -euxo pipefail
+          command -v swift
+          swift --version
+          swift test --package-path runtime-vm-config 2>&1 | tee output/swift-tests.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-vm-config-v0.0.40-report
+          path: output/
+          retention-days: 14
