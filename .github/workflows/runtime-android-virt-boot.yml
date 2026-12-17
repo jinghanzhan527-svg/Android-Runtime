@@ -1,0 +1,15 @@
+name: Android virt boot preparation v0.0.45
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preparation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test format inspectors
+        run: sh runtime-android-images/tests/run.sh
+      - name: Test direct boot preparation and sparse CRC
+        run: sh runtime-android-images/tests/run-virt.sh
