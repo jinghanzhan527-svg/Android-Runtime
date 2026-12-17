@@ -1,0 +1,13 @@
+name: Android image library v0.0.44
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  structural-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test image format inspectors and sanitizers
+        run: sh runtime-android-images/tests/run.sh
