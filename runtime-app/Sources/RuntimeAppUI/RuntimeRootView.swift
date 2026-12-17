@@ -14,6 +14,7 @@ import AndroidImageLibrary
     @State private var confirmForce = false
     @State private var newDisk = false
     @State private var showImages = false
+    @State private var showAndroidBoot = false
 
     public init(model: RuntimeAppModel) {
         self.model = model
@@ -37,6 +38,9 @@ import AndroidImageLibrary
                     Button { showImages = true } label: {
                         Label("Android images", systemImage: "shippingbox")
                     }.disabled(model.imageCatalog == nil)
+                    Button { showAndroidBoot = true } label: {
+                        Label("Android development VM", systemImage: "cpu")
+                    }.disabled(model.imageCatalog == nil || model.busy)
                     if model.imageCatalog == nil {
                         Text("Image library unavailable").font(.caption).foregroundStyle(.secondary)
                     }
@@ -96,6 +100,7 @@ import AndroidImageLibrary
         .sheet(isPresented: $showImages) {
             if let catalog = model.imageCatalog { AndroidImageLibraryView(catalog: catalog) }
         }
+        .sheet(isPresented: $showAndroidBoot) { AndroidVirtLaunchSheet(model: model) }
         .alert("Start virtual machine?", isPresented: $confirmLaunch) {
             Button("Cancel", role: .cancel) {}
             Button("Initialize VM") { Task { await model.start() } }
