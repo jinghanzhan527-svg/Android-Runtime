@@ -1,0 +1,8 @@
+// Example only. Must be replaced with verified, platform-matching paths.
+// Use -xcconfig on the invocation or set on a dedicated linked configuration.
+// Adapter must be compiled in the original pinned QEMU build environment.
+// Framework must also be embedded and signed for the selected destination.
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited) RUNTIME_QEMU_LINKED=1
+FRAMEWORK_SEARCH_PATHS = $(inherited) $(QEMU_FRAMEWORK_PARENT)
+OTHER_LDFLAGS = $(inherited) -framework RuntimeQEMU "$(QEMU_ADAPTER_OBJECT)"
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
