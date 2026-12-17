@@ -1,4 +1,4 @@
-# Android Runtime App · v0.0.46
+# Android Runtime App · v0.0.47
 
 First integrated SwiftUI iPad app shell in the repository, connecting the
 actual v0.0.39 storage, v0.0.40 profile/planner, v0.0.41 lifecycle and
@@ -31,6 +31,13 @@ v0.0.42 diagnostics packages.
 - Default unloaded native bridge returns NULL, so configuration and
   storage remain available but the VM start button is disabled. The default
   project does **not** contain an Android emulator binary or run QEMU.
+
+## v0.0.47 device shell and display
+
+The manual runtime-device-shell-v47 workflow can compile an unsigned arm64
+physical-device App, deliberately without the QEMU framework. An authorized
+Xcode signing/provisioning setup is still required for installation.
+Display diagnostics renders a labelled local test pattern; no guest display.
 
 ## v0.0.46 validation
 
