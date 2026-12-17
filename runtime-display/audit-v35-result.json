@@ -1,0 +1,21 @@
+{
+  "artifact": "v0.0.35 simulator only",
+  "symbols": {
+    "virtio_gpu_device_realize": true,
+    "virtio_gpu_update_scanout": true,
+    "graphic_console_init": true,
+    "qemu_console_lookup_by_index": true,
+    "qemu_console_surface": true,
+    "dpy_gfx_update": true,
+    "register_displaychangelistener": true,
+    "unregister_displaychangelistener": true,
+    "pixman_image_get_data": true
+  },
+  "pixman": true,
+  "tcg_interpreter": true,
+  "sdl_disabled": true,
+  "gtk_disabled": true,
+  "vnc_disabled": true,
+  "device_realization_verified": false,
+  "guest_output_verified": false
+}
