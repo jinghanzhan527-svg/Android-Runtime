@@ -1,4 +1,4 @@
-# Android Runtime App · v0.0.45
+# Android Runtime App · v0.0.46
 
 First integrated SwiftUI iPad app shell in the repository, connecting the
 actual v0.0.39 storage, v0.0.40 profile/planner, v0.0.41 lifecycle and
@@ -31,6 +31,12 @@ v0.0.42 diagnostics packages.
 - Default unloaded native bridge returns NULL, so configuration and
   storage remain available but the VM start button is disabled. The default
   project does **not** contain an Android emulator binary or run QEMU.
+
+## v0.0.46 validation
+
+Added a gated Debug-only simulator validation view, reusable exact-artifact
+adapter link configuration and staged manual workflow in runtime-validation.
+Default App is unlinked, and no Apple build has yet run for this revision.
 
 ## Local tests performed
 
