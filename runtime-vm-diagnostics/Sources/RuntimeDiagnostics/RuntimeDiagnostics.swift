@@ -42,7 +42,7 @@ public enum VMDiagnosticsError: Error { case allocation, record(Int32) }
 /// The app may poll at 250ms intervals and immediately while backlog exists.
 public actor RuntimeDiagnostics {
     private let reader: OpaquePointer
-    public init(launch: VMPreparedLaunch) throws {
+    public init(launch: any RuntimeLaunchArguments) throws {
         guard let r = launch.serialURL.path.withCString({ rlog_create($0) })
         else { throw VMDiagnosticsError.allocation }
         reader = r
