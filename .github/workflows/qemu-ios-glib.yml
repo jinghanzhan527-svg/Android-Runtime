@@ -1,0 +1,456 @@
+name: Runtime GLib core probe v0.0.23
+on:
+  workflow_dispatch:
+    inputs:
+      dependency_run_id:
+        description: Successful v0.0.22 Intel workflow run ID
+        type: string
+        required: true
+        default: '49939810862'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: runtime-ios-glib-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - name: Inspect Xcode SDKs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p work output
+          test "$(uname -m)" = x86_64
+          uname -m | tee output/sdk-info.txt
+          xcodebuild -version | tee -a output/sdk-info.txt
+          xcrun --sdk iphoneos --show-sdk-version | tee -a output/sdk-info.txt
+          xcrun --sdk iphonesimulator --show-sdk-version | tee -a output/sdk-info.txt
+      - name: Download previously verified dependency artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: qemu-ios-glib-prereqs-v0.0.22-report
+          run-id: ${{ inputs.dependency_run_id }}
+          github-token: ${{ github.token }}
+          path: work/prereqs
+      - name: Verify downloaded prerequisite identity and architecture
+        shell: bash
+        run: |
+          set -euxo pipefail
+          grep -Fx 'DEPS: 9/9' work/prereqs/deps-results.txt
+          echo '53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384  work/prereqs/pcre2-10.49.tar.bz2' | shasum -a 256 -c
+          echo 'f3a3082a23b37c293a4fcd1053147b371f2ff91fa7ea1b2a52e335676bac82dc  work/prereqs/libffi-3.5.2.tar.gz' | shasum -a 256 -c
+          for mode in device simulator; do
+            ARCH=arm64
+            if [ "$mode" = simulator ]; then ARCH=x86_64; fi
+            for lib in libpcre2-8.a libffi.a; do
+              test "$(lipo -archs "work/prereqs/$mode/$lib")" = "$ARCH"
+            done
+            test -f "work/prereqs/$mode/include/pcre2.h"
+            test -f "work/prereqs/$mode/include/ffi.h"
+            test -f "work/prereqs/$mode/include/ffitarget.h"
+          done
+          mkdir -p output/prerequisites
+          for mode in device simulator; do
+            mkdir -p "output/prerequisites/$mode"
+            cp "work/prereqs/$mode/libpcre2-8.a" "work/prereqs/$mode/libffi.a" "output/prerequisites/$mode/"
+            cp -R "work/prereqs/$mode/include" "output/prerequisites/$mode/"
+          done
+          cp work/prereqs/deps-results.txt output/prerequisites-results.txt
+          cp work/prereqs/PCRE2-LICENCE.md work/prereqs/LIBFFI-LICENSE output/
+          cp work/prereqs/pcre2-10.49.tar.bz2 work/prereqs/libffi-3.5.2.tar.gz output/
+      - name: Fetch exact GLib release and its pinned wrap dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          curl --fail --location --retry 3 --connect-timeout 20 https://download.gnome.org/sources/glib/2.86/glib-2.86.5.tar.xz -o work/glib-2.86.5.tar.xz
+          echo 'ce85a947bb8b3c0204dbeff79aec39bcb46371c6fafb64ba5b8726c71e038d5f  work/glib-2.86.5.tar.xz' | shasum -a 256 -c
+          tar -xJf work/glib-2.86.5.tar.xz -C work
+          cp work/glib-2.86.5.tar.xz work/glib-2.86.5/COPYING output/
+          src=work/glib-2.86.5/subprojects
+          fetch_at() {
+            name="$1"; url="$2"; rev="$3"
+            rm -rf "$src/$name"
+            git init "$src/$name"
+            git -C "$src/$name" fetch --depth=1 "$url" "$rev"
+            git -C "$src/$name" checkout --detach FETCH_HEAD
+            test "$(git -C "$src/$name" rev-parse HEAD)" = "$rev"
+            git -C "$src/$name" archive --format=tar.gz --prefix="$name/" HEAD > "output/$name-source.tar.gz"
+            printf '%s %s\n' "$name" "$rev" | tee -a output/wrap-revisions.txt
+          }
+          fetch_at gvdb https://gitlab.gnome.org/GNOME/gvdb.git 2b42fc75f09dbe1cd1057580b5782b08f2dcb400
+          fetch_at proxy-libintl https://github.com/frida/proxy-libintl.git 33934de09af6a6627eb44e310a8079df009abdbb
+          python3 -m venv work/venv
+          work/venv/bin/python -m pip install --disable-pip-version-check meson==1.8.2 ninja==1.11.1.4
+          command -v pkg-config
+      - name: Add isolated native GLib regression application
+        shell: bash
+        run: |
+          set -euxo pipefail
+          SRC=work/glib-2.86.5
+          cat > "$SRC/runtime-probe.h" <<'H'
+          #ifndef RUNTIME_GLIB_PROBE_H
+          #define RUNTIME_GLIB_PROBE_H
+          #include <stdint.h>
+          uint32_t runtime_glib_self_test(void);
+          #endif
+          H
+          cat > "$SRC/runtime-probe.c" <<'C'
+          #include "runtime-probe.h"
+          #include <glib.h>
+          #include <glib-object.h>
+          #include <string.h>
+
+          typedef struct { GMutex mutex; gint total; } Worker;
+          static gpointer worker_run(gpointer arg) {
+              Worker *w = arg;
+              for (gint i=1; i<=100; ++i) {
+                  g_mutex_lock(&w->mutex);
+                  w->total += i;
+                  g_mutex_unlock(&w->mutex);
+              }
+              return NULL;
+          }
+          static gboolean idle_run(gpointer arg) {
+              *(gint *)arg = 5050;
+              return G_SOURCE_REMOVE;
+          }
+          static gint signal_handler(GObject *object, gint n, gpointer data) {
+              (void)object; (void)data;
+              return n + 50;
+          }
+          uint32_t runtime_glib_self_test(void) {
+              uint32_t mask = 0;
+              GString *str = g_string_new("runtime");
+              g_string_append(str, "-測試");
+              if (g_utf8_validate(str->str,-1,NULL) && g_utf8_strlen(str->str,-1)==10 && g_str_has_suffix(str->str,"測試")) mask |= 1U<<0;
+              g_string_free(str,TRUE);
+              const guint8 original[] = {0,1,2,0xff};
+              GBytes *bytes = g_bytes_new(original,sizeof original);
+              gsize size=0;
+              gconstpointer data=g_bytes_get_data(bytes,&size);
+              if(size==sizeof original && memcmp(data,original,size)==0) mask |= 1U<<1;
+              g_bytes_unref(bytes);
+              GArray *array=g_array_new(FALSE,FALSE,sizeof(gint));
+              gint total=0;
+              for(gint i=1;i<=100;i++){ g_array_append_val(array,i); }
+              for(guint i=0;i<array->len;i++){ total+=g_array_index(array,gint,i); }
+              if(array->len==100 && total==5050) mask |= 1U<<2;
+              g_array_unref(array);
+              GHashTable *table=g_hash_table_new(g_str_hash,g_str_equal);
+              g_hash_table_insert(table,"answer",GINT_TO_POINTER(5050));
+              if(g_hash_table_size(table)==1 && GPOINTER_TO_INT(g_hash_table_lookup(table,"answer"))==5050 && !g_hash_table_contains(table,"missing")) mask|=1U<<3;
+              g_hash_table_unref(table);
+              GError *err=NULL;
+              GRegex *regex=g_regex_new("^runtime-(\\d+)$",0,0,&err);
+              if(regex){
+                  GMatchInfo *info=NULL;
+                  gboolean matched=g_regex_match(regex,"runtime-5050",0,&info);
+                  gchar *capture=matched ? g_match_info_fetch(info,1):NULL;
+                  if(matched && g_strcmp0(capture,"5050")==0 && !g_regex_match(regex,"runtime-X",0,NULL)) mask|=1U<<4;
+                  g_free(capture);
+                  if(info)g_match_info_free(info);
+                  g_regex_unref(regex);
+              }
+              g_clear_error(&err);
+              Worker w={0};
+              g_mutex_init(&w.mutex);
+              GThread *thread=g_thread_try_new("probe",worker_run,&w,&err);
+              if(thread){g_thread_join(thread); if(w.total==5050)mask|=1U<<5;}
+              g_clear_error(&err);
+              g_mutex_clear(&w.mutex);
+              GMainContext *ctx=g_main_context_new();
+              GSource *source=g_idle_source_new();
+              gint observed=0;
+              g_source_set_callback(source,idle_run,&observed,NULL);
+              g_source_attach(source,ctx);
+              for(int i=0;i<10 && !observed;i++)g_main_context_iteration(ctx,FALSE);
+              if(observed==5050)mask|=1U<<6;
+              g_source_destroy(source);g_source_unref(source);g_main_context_unref(ctx);
+              GValue val=G_VALUE_INIT;g_value_init(&val,G_TYPE_INT);g_value_set_int(&val,5050);
+              if(g_value_get_int(&val)==5050)mask|=1U<<7;
+              g_value_unset(&val);
+              GObject *object=g_object_new(G_TYPE_OBJECT,NULL);
+              guint signal=g_signal_lookup("runtime-probe-compute",G_TYPE_OBJECT);
+              if(!signal)signal=g_signal_new("runtime-probe-compute",G_TYPE_OBJECT,G_SIGNAL_RUN_LAST,0,NULL,NULL,g_cclosure_marshal_generic,G_TYPE_INT,1,G_TYPE_INT);
+              if(signal){
+                  gulong handler=g_signal_connect(object,"runtime-probe-compute",G_CALLBACK(signal_handler),NULL);
+                  gint result=0;
+                  g_signal_emit(object,signal,0,5000,&result);
+                  if(handler && result==5050)mask|=1U<<8;
+                  if(handler)g_signal_handler_disconnect(object,handler);
+              }
+              g_object_unref(object);
+              return mask;
+          }
+          C
+          cat > "$SRC/runtime-app.m" <<'M'
+          #import <UIKit/UIKit.h>
+          #import "runtime-probe.h"
+          @interface RuntimeDelegate : UIResponder <UIApplicationDelegate>
+          @property(nonatomic,strong) UIWindow *window;
+          @end
+          @implementation RuntimeDelegate
+          - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
+              (void)app; (void)options;
+              uint32_t flags=runtime_glib_self_test();
+              NSArray<NSString *> *names=@[@"UTF-8 string",@"GBytes",@"GArray",@"GHashTable",@"GRegex",@"GThread and GMutex",@"GMainContext idle",@"GValue",@"GObject signal through libffi"];
+              NSMutableArray<NSString *> *lines=[NSMutableArray array];
+              NSUInteger passed=0;
+              for(NSUInteger i=0;i<names.count;i++){
+                  BOOL good=(flags & (1u<<i))!=0;
+                  if(good)passed++;
+                  [lines addObject:[NSString stringWithFormat:@"%@: %@",good?@"PASS":@"FAIL",names[i]]];
+              }
+              [lines insertObject:[NSString stringWithFormat:@"GLIB: %lu/%lu",(unsigned long)passed,(unsigned long)names.count] atIndex:0];
+              NSString *report=[[lines componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"];
+              NSURL *folder=[[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
+              [[NSFileManager defaultManager] createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL];
+              [report writeToURL:[folder URLByAppendingPathComponent:@"glib-results.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+              UIViewController *vc=[UIViewController new];
+              vc.view.backgroundColor=[UIColor systemBackgroundColor];
+              UILabel *label=[UILabel new];label.numberOfLines=0;label.font=[UIFont monospacedSystemFontOfSize:16 weight:UIFontWeightRegular];
+              label.text=report;label.textColor=[UIColor labelColor];label.translatesAutoresizingMaskIntoConstraints=NO;
+              [vc.view addSubview:label];
+              [NSLayoutConstraint activateConstraints:@[[label.leadingAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.leadingAnchor constant:20],[label.trailingAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.trailingAnchor constant:-20],[label.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:20]]];
+              self.window=[[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+              self.window.rootViewController=vc;[self.window makeKeyAndVisible];
+              return YES;
+          }
+          @end
+          int main(int argc,char *argv[]){ @autoreleasepool { return UIApplicationMain(argc,argv,nil,NSStringFromClass([RuntimeDelegate class])); } }
+          M
+          cat >> "$SRC/meson.build" <<'MESON'
+          
+          # Standalone probe using self-authored test data and public SDKs.
+          add_languages('objc', native: false, required: true)
+          runtime_uikit = dependency('appleframeworks', modules: ['UIKit', 'Foundation'])
+          executable('RuntimeGLib', ['runtime-probe.c', 'runtime-app.m'],
+            dependencies: [libglib_dep, libgobject_dep, libgmodule_dep, pcre2, libffi_dep, libintl_deps, libiconv, libm, thread_dep, runtime_uikit],
+            objc_args: ['-fobjc-arc'],
+            install: false)
+          MESON
+          cp "$SRC"/runtime-probe.* "$SRC/runtime-app.m" "$SRC/meson.build" output/
+      - name: Compile GLib and GObject plus native iPad probe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export PATH="$PWD/work/venv/bin:$PATH"
+          export PKG_CONFIG_PATH=
+          ROOT="$PWD"
+          PKG="$(command -v pkg-config)"
+          SRC="$ROOT/work/glib-2.86.5"
+          for mode in device simulator; do
+            if [ "$mode" = device ]; then
+              SDKNAME=iphoneos; ARCH=arm64; FAMILY=aarch64; TARGET=arm64-apple-ios17.0
+            else
+              SDKNAME=iphonesimulator; ARCH=x86_64; FAMILY=x86_64; TARGET=x86_64-apple-ios17.0-simulator
+            fi
+            SDK="$(xcrun --sdk "$SDKNAME" --show-sdk-path)"
+            CC="$(xcrun --sdk "$SDKNAME" --find clang)"
+            CXX="$(xcrun --sdk "$SDKNAME" --find clang++)"
+            AR="$(xcrun --sdk "$SDKNAME" --find ar)"
+            STRIP="$(xcrun --sdk "$SDKNAME" --find strip)"
+            P="$ROOT/work/prereqs/$mode"
+            PC="$ROOT/work/$mode/pkgconfig"
+            mkdir -p "$PC" "output/$mode"
+            cat > "$PC/libpcre2-8.pc" <<EOF
+          Name: libpcre2-8
+          Description: Verified PCRE2 static archive from v0.0.22
+          Version: 10.49
+          Libs: $P/libpcre2-8.a
+          Cflags: -I$P/include
+          EOF
+            cat > "$PC/libffi.pc" <<EOF
+          Name: libffi
+          Description: Verified libffi static archive from v0.0.22
+          Version: 3.5.2
+          Libs: $P/libffi.a
+          Cflags: -I$P/include
+          EOF
+            test -f "$SDK/usr/include/zlib.h"
+            test -f "$SDK/usr/lib/libz.tbd"
+            ZVER=$("$CC" -target "$TARGET" -isysroot "$SDK" -dM -E -include zlib.h -x c /dev/null | awk '$2=="ZLIB_VERSION" {gsub(/"/,"",$3); print $3}')
+            test -n "$ZVER"
+            cat > "$PC/zlib.pc" <<EOF
+          Name: zlib
+          Description: Apple SDK zlib
+          Version: $ZVER
+          Libs: -lz
+          Cflags:
+          EOF
+            cat > "work/$mode/cross.ini" <<EOF
+          [binaries]
+          c = ['$CC', '-target', '$TARGET', '-isysroot', '$SDK']
+          cpp = ['$CXX', '-target', '$TARGET', '-isysroot', '$SDK']
+          objc = ['$CC', '-target', '$TARGET', '-isysroot', '$SDK']
+          ar = '$AR'
+          strip = '$STRIP'
+          pkg-config = '$PKG'
+          [host_machine]
+          system = 'darwin'
+          cpu_family = '$FAMILY'
+          cpu = '$FAMILY'
+          endian = 'little'
+          [properties]
+          needs_exe_wrapper = true
+          pkg_config_libdir = ['$PC']
+          EOF
+            cp "work/$mode/cross.ini" "output/$mode/"
+            cp "$PC"/*.pc "output/$mode/"
+            PKG_CONFIG_LIBDIR="$PC" pkg-config --static --modversion libpcre2-8 libffi zlib
+            meson setup "work/$mode/build" "$SRC" --cross-file "work/$mode/cross.ini" \
+              --buildtype=release --default-library=static --wrap-mode=nodownload --force-fallback-for=intl \
+              -Dtests=false -Dinstalled_tests=false -Ddocumentation=false -Dintrospection=disabled \
+              -Dman-pages=disabled -Ddtrace=disabled -Dsystemtap=disabled -Dsysprof=disabled \
+              -Dnls=disabled -Dselinux=disabled -Dlibmount=disabled -Dxattr=false -Dlibelf=disabled \
+              2>&1 | tee "output/$mode/configure.txt"
+            meson compile -C "work/$mode/build" -j 3 RuntimeGLib 2>&1 | tee "output/$mode/build.txt"
+            for LIB in libglib-2.0.a libgobject-2.0.a libgmodule-2.0.a; do
+              FOUND="$(find "work/$mode/build" -type f -name "$LIB" -print -quit)"
+              test -f "$FOUND"
+              cp "$FOUND" "output/$mode/$LIB"
+              test "$(lipo -archs "output/$mode/$LIB")" = "$ARCH"
+              mkdir -p "work/$mode/$LIB-members"
+              (cd "work/$mode/$LIB-members"; "$AR" -x "../../../output/$mode/$LIB")
+              test "$(find "work/$mode/$LIB-members" -name '*.o' | wc -l | tr -d ' ')" -gt 0
+            done
+            mkdir -p "output/$mode/extra-libs"
+            python3 - "$mode" <<'PY'
+          import pathlib, shutil, sys
+          mode=sys.argv[1]
+          root=pathlib.Path(f"work/{mode}/build")
+          dest=pathlib.Path(f"output/{mode}/extra-libs")
+          for lib in root.rglob("*.a"):
+              target=dest/lib.relative_to(root)
+              target.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copy2(lib,target)
+          for basis, kind in [(pathlib.Path("work/glib-2.86.5"), "source"), (root, "generated")]:
+              for directory in ("glib", "gobject", "gmodule"):
+                  for header in (basis/directory).rglob("*.h"):
+                      target=pathlib.Path(f"output/{mode}/headers/{kind}")/header.relative_to(basis)
+                      target.parent.mkdir(parents=True,exist_ok=True)
+                      shutil.copy2(header,target)
+              if kind == "generated":
+                  for header in basis.glob("*.h"):
+                      target=pathlib.Path(f"output/{mode}/headers/{kind}")/header.name
+                      target.parent.mkdir(parents=True,exist_ok=True)
+                      shutil.copy2(header,target)
+          PY
+            DEST="work/$mode/RuntimeGLib"
+            if [ "$mode" = simulator ]; then
+              mkdir -p work/RuntimeGLib.app
+              DEST=work/RuntimeGLib.app/RuntimeGLib
+            fi
+            cp "work/$mode/build/RuntimeGLib" "$DEST"
+            xcrun vtool -show-build "$DEST" | tee "output/$mode/sdk-build.txt"
+          done
+          python3 - <<'PY' | tee output/macho-validation.txt
+          import platform, struct
+          from pathlib import Path
+          def verify(path, cpu, expected_platform):
+              data = path.read_bytes()
+              assert data[:4] == b"\xcf\xfa\xed\xfe", path
+              cputype = struct.unpack_from("<I", data, 4)[0]
+              assert cputype == cpu, (path, hex(cputype))
+              ncmds = struct.unpack_from("<I", data, 16)[0]
+              off = 32
+              found = []
+              for _ in range(ncmds):
+                  cmd, size = struct.unpack_from("<II", data, off)
+                  assert size >= 8 and off+size <= len(data), path
+                  if cmd == 0x32:
+                      found.append(struct.unpack_from("<I", data, off+8)[0])
+                  off += size
+              assert found == [expected_platform], (path, found)
+              print(f"PASS: {path} CPU={cpu:#x} platform={expected_platform}")
+          sim_cpu = {"arm64": 0x0100000c, "x86_64": 0x01000007}[platform.machine()]
+          for mode, cpu, plat in [("device", 0x0100000c, 2), ("simulator", sim_cpu, 7)]:
+              for obj in sorted(Path(f"work/{mode}").rglob("*-members/*.o")):
+                  verify(obj, cpu, plat)
+          verify(Path("work/device/RuntimeGLib"), 0x0100000c, 2)
+          verify(Path("work/RuntimeGLib.app/RuntimeGLib"), sim_cpu, 7)
+          PY
+      - name: Select available iPad simulator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          xcrun simctl list devices available -j > work/devices.json
+          python3 - <<'PY' > work/udid
+          import json, re
+          devices = json.load(open("work/devices.json"))["devices"]
+          candidates = []
+          for runtime, entries in devices.items():
+              if ".iOS-" not in runtime:
+                  continue
+              version = tuple(int(n) for n in re.findall(r"\d+", runtime.split(".iOS-")[-1]))
+              for device in entries:
+                  if device.get("isAvailable") and device["name"].startswith("iPad"):
+                      candidates.append((version, device["name"], device["udid"]))
+          if not candidates:
+              raise SystemExit("No available iPad simulator")
+          print(max(candidates)[2])
+          PY
+          cat work/udid | tee -a output/sdk-info.txt
+      - name: Prepare and run simulator-only test app
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          import plistlib
+          with open("work/RuntimeGLib.app/Info.plist", "wb") as f:
+              plistlib.dump({
+                  "CFBundleIdentifier": "org.runtimelab.glibprobe",
+                  "CFBundleName": "RuntimeGLib",
+                  "CFBundleDisplayName": "Runtime GLib",
+                  "CFBundleExecutable": "RuntimeGLib",
+                  "CFBundlePackageType": "APPL",
+                  "CFBundleVersion": "23",
+                  "CFBundleShortVersionString": "0.0.23",
+                  "CFBundleSupportedPlatforms": ["iPhoneSimulator"],
+                  "MinimumOSVersion": "17.0",
+                  "UIDeviceFamily": [1, 2],
+                  "UILaunchScreen": {},
+              }, f)
+          PY
+          plutil -lint work/RuntimeGLib.app/Info.plist
+          codesign --force --sign - work/RuntimeGLib.app
+          UDID=$(cat work/udid)
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" work/RuntimeGLib.app
+          xcrun simctl launch --terminate-running-process "$UDID" org.runtimelab.glibprobe --self-test | tee output/launch.txt
+          DATA=$(xcrun simctl get_app_container "$UDID" org.runtimelab.glibprobe data)
+          REPORT="$DATA/Documents/glib-results.txt"
+          for i in $(seq 1 30); do
+            if [ -s "$REPORT" ]; then break; fi
+            sleep 2
+          done
+          test -s "$REPORT"
+          cp "$REPORT" output/glib-results.txt
+          cat output/glib-results.txt
+          grep -Fx 'GLIB: 9/9' output/glib-results.txt
+          if grep -q '^FAIL:' output/glib-results.txt; then exit 1; fi
+          xcrun simctl io "$UDID" screenshot output/runtime-glib.png || echo "Screenshot unavailable"
+      - name: Preserve build diagnostics
+        if: always()
+        shell: bash
+        run: |
+          for mode in device simulator; do
+            mkdir -p "output/$mode"
+            for log in "work/$mode/build/meson-logs/meson-log.txt"; do
+              if [ -f "$log" ]; then cp "$log" "output/$mode/"; fi
+            done
+          done
+      - name: Shutdown simulator
+        if: always()
+        shell: bash
+        run: |
+          if [ -s work/udid ]; then xcrun simctl shutdown "$(cat work/udid)" || true; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-ios-glib-v0.0.23-report
+          path: output/
+          retention-days: 7
