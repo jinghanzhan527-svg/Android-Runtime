@@ -1,0 +1,203 @@
+name: Runtime consolidated validation v0.0.46
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Choose the minimum required validation stage (Mac stages consume macOS quota)"
+        type: choice
+        options:
+          - portable
+          - swift-app
+          - linked-app
+          - smoke-baremetal
+          - smoke-linux
+        default: portable
+        required: true
+      integration_run_id:
+        description: "Existing successful v0.0.35 Actions run"
+        type: string
+        default: '49991070114'
+      backup_release_tag:
+        description: "Optional existing private release tag with exact backup ZIP; no new upload/release"
+        type: string
+        default: ''
+      linux_run_id:
+        description: "Existing verified reference Linux payload artifact run (smoke-linux only)"
+        type: string
+        default: '49999862130'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: runtime-validation-v46
+  cancel-in-progress: false
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run all portable tests
+        run: bash runtime-validation/run_portable.sh
+  prepare:
+    needs: portable
+    if: inputs.mode == 'linked-app' || inputs.mode == 'smoke-baremetal' || inputs.mode == 'smoke-linux'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: inputs.backup_release_tag == ''
+        with:
+          name: qemu-ios-vm-init-v0.0.35-report
+          run-id: ${{ inputs.integration_run_id }}
+          github-token: ${{ github.token }}
+          path: work/integration
+      - name: Download existing exact private release backup
+        if: inputs.backup_release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.backup_release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          gh release download "$TAG" --pattern android-runtime-v0.0.35-successful-build.zip --dir work --repo "$GITHUB_REPOSITORY"
+      - name: Verify artifact before allocating a Mac runner
+        env:
+          TAG: ${{ inputs.backup_release_tag }}
+        run: |
+          set -euo pipefail
+          SOURCE=work/integration
+          if [ -n "$TAG" ]; then SOURCE=work/android-runtime-v0.0.35-successful-build.zip; fi
+          python3 runtime-validation/prepare_framework.py "$SOURCE" work/verified
+      - uses: actions/download-artifact@v4
+        if: inputs.mode == 'smoke-linux'
+        with:
+          name: linux-verified-payload-v0.0.37
+          run-id: ${{ inputs.linux_run_id }}
+          github-token: ${{ github.token }}
+          path: work/linux
+      - name: Verify existing Linux payload, no fallback rebuild
+        if: inputs.mode == 'smoke-linux'
+        run: |
+          set -euo pipefail
+          cd work/linux
+          printf '%s\n' 'acb635444e1e736363865c903225e739010ad79e1db51caa17b8f6aa363124a6  linux.Image' 'e97a3d13fba360e0359d0666f7e64fa052fe79bd15cc9bc7d6305eefc4b8dce3  linux-initramfs.cpio.gz' | sha256sum -c -
+          grep -Fx 'PASS: Linux reached PID 1 and shut down on reference QEMU; iPad runtime not yet tested' reference-results.txt
+          mkdir ../verified/linux
+          cp linux.Image linux-initramfs.cpio.gz reference-results.txt ../verified/linux/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-v46-verified-inputs
+          path: work/verified
+          compression-level: 1
+          retention-days: 1
+  apple:
+    needs: [portable, prepare]
+    if: >-
+      !cancelled() && needs.portable.result == 'success' &&
+      ((inputs.mode == 'swift-app' && needs.prepare.result == 'skipped') ||
+      (inputs.mode != 'portable' && inputs.mode != 'swift-app' && needs.prepare.result == 'success'))
+    runs-on: macos-26-intel
+    timeout-minutes: 17
+    env:
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the selected Intel SDK
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          mkdir -p work output
+          xcodebuild -version | tee output/xcode-version.txt
+          xcrun --sdk iphonesimulator --show-sdk-version | tee -a output/xcode-version.txt
+      - uses: actions/download-artifact@v4
+        if: inputs.mode != 'swift-app'
+        with:
+          name: runtime-v46-verified-inputs
+          path: work/verified
+      - name: Compile pinned adapter without rebuilding QEMU
+        if: inputs.mode != 'swift-app'
+        run: |
+          set -euo pipefail
+          (cd work/verified && shasum -a 256 -c framework.sha256)
+          FW="$PWD/work/verified/RuntimeQEMU.framework/RuntimeQEMU"
+          test "$(lipo -archs "$FW")" = x86_64
+          xcrun vtool -show-build "$FW" | tee output/framework-platform.txt
+          grep -E 'platform[[:space:]]+IOSSIMULATOR$' output/framework-platform.txt
+          xcrun nm -gU "$FW" > output/framework-symbols.txt
+          for name in qemu_init qemu_main_loop qemu_cleanup qmp_stop qmp_cont error_get_pretty error_free runstate_is_running qemu_system_powerdown_request qemu_system_shutdown_request timer_init_full timer_mod_ns timer_del timer_deinit qemu_clock_get_ns bql_unlock replay_mutex_unlock rcu_register_thread rcu_unregister_thread runtime_qemu_abi_version runtime_qemu_is_tci; do
+            grep -E "[[:space:]]_$name$" output/framework-symbols.txt
+          done
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          xcrun --sdk iphonesimulator clang -std=c11 -Wall -Wextra -Werror -target x86_64-apple-ios17.0-simulator -isysroot "$SDK" -I runtime-vm-lifecycle/Sources/CRuntimeVMLifecycle/include -c runtime-validation/RuntimeQEMUPinnedAdapter.c -o work/adapter.o
+          FLAGS=()
+          if [ "$MODE" = smoke-baremetal ] || [ "$MODE" = smoke-linux ]; then FLAGS+=(--smoke); fi
+          python3 runtime-validation/configure_linked_project.py runtime-app/AndroidRuntime.xcodeproj/project.pbxproj work/verified work/adapter.o "${FLAGS[@]}"
+      - name: Start one simulator only for smoke modes
+        if: inputs.mode == 'smoke-baremetal' || inputs.mode == 'smoke-linux'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > output/devices.json
+          python3 runtime-validation/select_ipad.py < output/devices.json > work/udid
+          UDID=$(cat work/udid)
+          if ! grep -F '"state" : "Booted"' output/devices.json >/dev/null; then
+            xcrun simctl boot "$UDID"
+          else
+            # Selected device may already be booted, or another model could be booted.
+            python3 - "$UDID" <<'PY'
+          import json,sys,subprocess
+          data=json.load(open("output/devices.json"))
+          d=next(d for ds in data["devices"].values() for d in ds if d["udid"]==sys.argv[1])
+          if d["state"]!="Booted": subprocess.run(["xcrun","simctl","boot",sys.argv[1]],check=True)
+          PY
+          fi
+      - name: Compile complete SwiftUI App
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          xcodebuild -project runtime-app/AndroidRuntime.xcodeproj -scheme AndroidRuntime -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/work/build" ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO build 2>&1 | tee output/app-build.txt
+          test -f work/build/Build/Products/Debug-iphonesimulator/AndroidRuntime.app/AndroidRuntime
+      - name: Validate linkage and embed/sign framework
+        if: inputs.mode != 'swift-app'
+        run: |
+          set -euo pipefail
+          APP="$PWD/work/build/Build/Products/Debug-iphonesimulator/AndroidRuntime.app"
+          otool -L "$APP/AndroidRuntime" | tee output/app-linkage.txt
+          grep -F '@rpath/RuntimeQEMU.framework/RuntimeQEMU' output/app-linkage.txt
+          mkdir -p "$APP/Frameworks"
+          cp -R work/verified/RuntimeQEMU.framework "$APP/Frameworks/"
+          if [ "$MODE" = smoke-baremetal ] || [ "$MODE" = smoke-linux ]; then
+            python3 runtime-validation/make_guests.py "$APP"
+            if [ "$MODE" = smoke-linux ]; then
+              cp work/verified/linux/linux.Image work/verified/linux/linux-initramfs.cpio.gz "$APP/"
+            fi
+          fi
+          codesign --force --sign - "$APP/Frameworks/RuntimeQEMU.framework"
+          codesign --force --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          echo 'PASS: full App linked to reused simulator framework; no QEMU rebuild' | tee output/link-summary.txt
+      - name: Run selected simulator regressions
+        if: inputs.mode == 'smoke-baremetal' || inputs.mode == 'smoke-linux'
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          export VALIDATION_MODE="$MODE" VALIDATION_UDID="$(cat work/udid)"
+          export VALIDATION_APP="$PWD/work/build/Build/Products/Debug-iphonesimulator/AndroidRuntime.app"
+          export VALIDATION_REPORT="$PWD/output"
+          bash runtime-validation/run_simulator.sh
+      - name: Collect and stop simulator
+        if: always()
+        run: |
+          if [ -s work/udid ]; then
+            UDID="$(cat work/udid)"
+            xcrun simctl terminate "$UDID" org.androidruntime.dev || true
+            xcrun simctl shutdown "$UDID" || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-v46-validation-report
+          path: output/
+          retention-days: 7
