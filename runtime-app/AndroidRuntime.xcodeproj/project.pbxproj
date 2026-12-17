@@ -1,0 +1,66 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+    A10000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600;}; buildConfigurationList = A10000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A10000000000000000000003; packageReferences = (A10000000000000000000020); productRefGroup = A10000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (A10000000000000000000005); };
+    A10000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000006, A10000000000000000000007); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    A10000000000000000000003 = {isa = PBXGroup; children = (A10000000000000000000008, A10000000000000000000004); sourceTree = "<group>"; };
+    A10000000000000000000004 = {isa = PBXGroup; children = (A10000000000000000000009); name = Products; sourceTree = "<group>"; };
+    A10000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = A1000000000000000000000A; buildPhases = (A1000000000000000000000B, A1000000000000000000000C, A1000000000000000000000D); buildRules = (); dependencies = (); name = AndroidRuntime; packageProductDependencies = (A10000000000000000000021); productName = AndroidRuntime; productReference = A10000000000000000000009; productType = "com.apple.product-type.application"; };
+    A10000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0;}; name = Debug; };
+    A10000000000000000000007 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0;}; name = Release; };
+    A10000000000000000000008 = {isa = PBXGroup; children = (A1000000000000000000000E, A1000000000000000000000F, A10000000000000000000010); path = App; sourceTree = "<group>"; };
+    A10000000000000000000009 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AndroidRuntime.app; sourceTree = BUILT_PRODUCTS_DIR; };
+    A1000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000011, A10000000000000000000012); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    A1000000000000000000000B = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000013, A10000000000000000000014); runOnlyForDeploymentPostprocessing = 0; };
+    A1000000000000000000000C = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000022); runOnlyForDeploymentPostprocessing = 0; };
+    A1000000000000000000000D = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    A1000000000000000000000E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidRuntimeApp.swift; sourceTree = "<group>"; };
+    A1000000000000000000000F = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = RuntimeAppBackend.c; sourceTree = "<group>"; };
+    A10000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RuntimeAppBackend.h; sourceTree = "<group>"; };
+    A10000000000000000000011 = {isa = XCBuildConfiguration; buildSettings = {
+        GENERATE_INFOPLIST_FILE = YES;
+        INFOPLIST_KEY_CFBundleDisplayName = "Android Runtime";
+        INFOPLIST_KEY_LSRequiresIPhoneOS = YES;
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+        INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+        INFOPLIST_KEY_UIApplicationSupportsMultipleScenes = NO;
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        MARKETING_VERSION = 0.0.43;
+        CURRENT_PROJECT_VERSION = 43;
+        PRODUCT_BUNDLE_IDENTIFIER = "org.androidruntime.dev";
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SWIFT_OBJC_BRIDGING_HEADER = App/RuntimeAppBackend.h;
+        SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+        SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+        TARGETED_DEVICE_FAMILY = 2;
+        GCC_PREPROCESSOR_DEFINITIONS = ("$(inherited)");
+    }; name = Debug; };
+    A10000000000000000000012 = {isa = XCBuildConfiguration; buildSettings = {
+        GENERATE_INFOPLIST_FILE = YES;
+        INFOPLIST_KEY_CFBundleDisplayName = "Android Runtime";
+        INFOPLIST_KEY_LSRequiresIPhoneOS = YES;
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+        INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+        INFOPLIST_KEY_UIApplicationSupportsMultipleScenes = NO;
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        MARKETING_VERSION = 0.0.43;
+        CURRENT_PROJECT_VERSION = 43;
+        PRODUCT_BUNDLE_IDENTIFIER = "org.androidruntime.dev";
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SWIFT_OBJC_BRIDGING_HEADER = App/RuntimeAppBackend.h;
+        SWIFT_COMPILATION_MODE = wholemodule;
+        SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+        TARGETED_DEVICE_FAMILY = 2;
+        GCC_PREPROCESSOR_DEFINITIONS = ("$(inherited)");
+    }; name = Release; };
+    A10000000000000000000013 = {isa = PBXBuildFile; fileRef = A1000000000000000000000E; };
+    A10000000000000000000014 = {isa = PBXBuildFile; fileRef = A1000000000000000000000F; };
+    A10000000000000000000020 = {isa = XCLocalSwiftPackageReference; relativePath = "."; };
+    A10000000000000000000021 = {isa = XCSwiftPackageProductDependency; package = A10000000000000000000020; productName = RuntimeAppUI; };
+    A10000000000000000000022 = {isa = PBXBuildFile; productRef = A10000000000000000000021; };
+ };
+ rootObject = A10000000000000000000001;
+}
