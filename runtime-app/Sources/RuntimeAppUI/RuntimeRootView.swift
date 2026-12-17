@@ -4,6 +4,7 @@ import RuntimeVMConfig
 import RuntimeDiskStore
 import RuntimeVMLifecycle
 import RuntimeDiagnostics
+import AndroidImageLibrary
 
 @MainActor public struct RuntimeRootView: View {
     @ObservedObject private var model: RuntimeAppModel
@@ -12,6 +13,7 @@ import RuntimeDiagnostics
     @State private var confirmLaunch = false
     @State private var confirmForce = false
     @State private var newDisk = false
+    @State private var showImages = false
 
     public init(model: RuntimeAppModel) {
         self.model = model
@@ -29,6 +31,14 @@ import RuntimeDiagnostics
                             Label(p.name, systemImage: "cpu")
                                 .lineLimit(1)
                         }
+                    }
+                }
+                Section("Android") {
+                    Button { showImages = true } label: {
+                        Label("Android images", systemImage: "shippingbox")
+                    }.disabled(model.imageCatalog == nil)
+                    if model.imageCatalog == nil {
+                        Text("Image library unavailable").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Section("Storage") {
@@ -83,6 +93,9 @@ import RuntimeDiagnostics
         .sheet(isPresented: $newProfile) { NewProfileSheet(model: model) }
         .sheet(item: $editProfile) { profile in EditProfileSheet(model: model, profile: profile) }
         .sheet(isPresented: $newDisk) { NewDiskSheet(model: model) }
+        .sheet(isPresented: $showImages) {
+            if let catalog = model.imageCatalog { AndroidImageLibraryView(catalog: catalog) }
+        }
         .alert("Start virtual machine?", isPresented: $confirmLaunch) {
             Button("Cancel", role: .cancel) {}
             Button("Initialize VM") { Task { await model.start() } }
