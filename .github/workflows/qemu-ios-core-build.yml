@@ -1,4 +1,4 @@
-name: Runtime QEMU iPadOS core build v0.0.30
+name: Runtime QEMU iPadOS core build v0.0.31
 on:
   workflow_dispatch:
     inputs:
@@ -149,9 +149,17 @@ jobs:
           new="#if defined(CONFIG_DARWIN) && !defined(CONFIG_TCG_INTERPRETER)\n    /* Native code generation only; TCI uses ordinary non-executable data pages. */\n    if (!splitwx) {\n        flags |= MAP_JIT;\n    }\n#endif"
           assert src.count(old)==1, "Unexpected MAP_JIT allocation block"
           region.write_text(src.replace(old,new,1))
+          # Darwin file-system geometry is also needed for regular files.
+          block=Path("work/qemu/block/file-posix.c")
+          src=block.read_text()
+          old="#include <sys/ioctl.h>\n#if defined(HAVE_HOST_BLOCK_DEVICE)\n#include <paths.h>\n#include <sys/param.h>\n#include <sys/mount.h>"
+          new="#include <sys/ioctl.h>\n#include <sys/param.h>\n#include <sys/mount.h>\n#if defined(HAVE_HOST_BLOCK_DEVICE)\n#include <paths.h>"
+          assert src.count(old)==1, "Unexpected Darwin file-posix headers"
+          block.write_text(src.replace(old,new,1))
           PY
           git -C work/qemu diff -- meson.build | tee output/qemu-native-compiler.patch
           git -C work/qemu diff -- include/qemu/osdep.h tcg/region.c | tee output/qemu-tci-no-jit.patch
+          git -C work/qemu diff -- block/file-posix.c | tee output/qemu-darwin-statfs-header.patch
           python3 -m venv work/venv
           work/venv/bin/python -m pip install --disable-pip-version-check meson==1.8.2 ninja==1.11.1.4
           ROOT="$(pwd)"
@@ -169,6 +177,18 @@ jobs:
           HOST_REAL="$(xcrun --sdk macosx --find clang)"
           printf '#!/bin/sh\nexec "%s" -target x86_64-apple-macos14.0 -isysroot "%s" "$@"\n' "$HOST_REAL" "$MACSDK" > "$B/macos-cc"
           chmod +x "$B/"*
+          cat > work/statfs-probe.c <<'C'
+          #include <sys/param.h>
+          #include <sys/mount.h>
+          int main(void) {
+            struct statfs s;
+            return fstatfs(0, &s);
+          }
+          C
+          "$B/ios-cc" -Werror=implicit-function-declaration work/statfs-probe.c -o work/statfs-probe
+          xcrun vtool -show-build work/statfs-probe | tee output/statfs-probe-platform.txt
+          grep -E 'platform[[:space:]]+IOS$' output/statfs-probe-platform.txt
+          echo 'PASS: public Darwin statfs declarations and device linkage' | tee -a output/integration-results.txt
           cat > work/native-compiler-probe.c <<'C'
           #include <TargetConditionals.h>
           #include <stdio.h>
@@ -225,6 +245,8 @@ jobs:
           NINJA="$ROOT/work/venv/bin/ninja"
           "$NINJA" -j2 libqom.a.p/qom_container.c.o 2>&1 | tee "$ROOT/output/tci-header-probe.txt"
           echo 'PASS: previously failing QOM object compiled without host JIT API' | tee -a "$ROOT/output/integration-results.txt"
+          "$NINJA" -j3 libblock.a.p/block_file-posix.c.o 2>&1 | tee "$ROOT/output/file-posix-probe.txt"
+          echo 'PASS: previously failing file-posix object compiled' | tee -a "$ROOT/output/integration-results.txt"
           "$NINJA" -n qemu-system-aarch64 > "$ROOT/output/qemu-build-plan.txt"
           wc -l "$ROOT/output/qemu-build-plan.txt"
           # Bound parallelism and stop after three independent failed commands.
@@ -262,6 +284,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qemu-ios-core-build-v0.0.30-report
+          name: qemu-ios-core-build-v0.0.31-report
           path: output/
           retention-days: 7
