@@ -71,7 +71,7 @@ jobs:
           xcrun vtool -show-build "$FW" | tee output/framework-platform.txt
           grep -E 'platform[[:space:]]+IOSSIMULATOR$' output/framework-platform.txt
           xcrun nm -gU "$FW" > output/framework-symbols.txt
-          for fn in qemu_init qemu_main_loop qemu_cleanup vm_start runstate_is_running bql_unlock replay_mutex_unlock rcu_register_thread rcu_unregister_thread timer_init_full timer_mod_ns timer_deinit qemu_clock_get_ns qemu_system_shutdown_request; do
+          for fn in qemu_init qemu_main_loop qemu_cleanup vm_start runstate_is_running bql_unlock replay_mutex_unlock rcu_register_thread rcu_unregister_thread timer_init_full timer_mod_ns timer_del timer_deinit qemu_clock_get_ns qemu_system_shutdown_request; do
             grep -E "(^|[[:space:]])_$fn$" output/framework-symbols.txt
           done
           echo 'PASS: exact v0.0.35 simulator framework reused without rebuilding QEMU' | tee output/integration-results.txt
@@ -174,6 +174,7 @@ jobs:
           _Static_assert(sizeof(ProbeTimer) == 48, "Unexpected timer ABI");
           extern void timer_init_full(ProbeTimer *, void *, int, int, int, void (*)(void *), void *);
           extern void timer_mod_ns(ProbeTimer *, int64_t);
+          extern void timer_del(ProbeTimer *);
           extern void timer_deinit(ProbeTimer *);
           extern int64_t qemu_clock_get_ns(int);
           enum { CLOCK_REALTIME_QEMU = 0, HOST_QMP_QUIT_QEMU = 2 };
@@ -241,6 +242,10 @@ jobs:
               stage(log, "STAGE: vm_start");
               vm_start();
               int status = qemu_main_loop();
+              /* A successful guest shutdown precedes the watchdog deadline.
+               * Deinitialization requires the pending timer to be removed.
+               */
+              timer_del(&timer);
               timer_deinit(&timer);
               fprintf(log, "LOOP_STATUS=%d\nWATCHDOG_FIRED=%d\n", status, (int)watchdog.fired);
               qemu_cleanup(status);
