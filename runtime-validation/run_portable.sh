@@ -32,5 +32,6 @@ python3 runtime-device/tests/test_device.py
 python3 runtime-device/tests/test_linked_device.py
 python3 runtime-device/tests/test_device_project.py
 python3 runtime-device/tests/test_ipa_package.py
-echo 'PASS: portable v0.0.39–v0.0.50 suites and validation tooling'
+python3 runtime-device/tests/test_verify_device_ipa.py
+echo 'PASS: portable v0.0.39–v0.0.51 suites and validation tooling'
 

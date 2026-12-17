@@ -188,3 +188,56 @@ optional; v49 device-project can retry the App alone using a saved kit.
 v47 device-shell is an optional quicker UI/installation check only and does
 not emulate a guest. Do not dispatch any workflow until the user has approved
 using available runner quota.
+
+
+## v0.0.51 — Windows offline IPA preflight
+
+This is a host-side tool revision, not a new compiled App. It does not consume
+macOS runner minutes, use a signing key, call Apple, connect to a device or
+install anything. It validates the exact unsigned IPA produced by v50's
+packager before handing it to a permitted development signing workflow.
+
+### Windows 11 usage
+
+1. Keep a checkout of this repository (Python 3.10+ required, standard library only).
+2. Once the Mac build succeeds, download the unsigned `AndroidRuntime-v0.0.49-arm64-UNSIGNED.ipa`
+   and matching trusted `ipa-report.json` from the same private Actions artifact.
+   Keep both files in the same folder.
+3. Drag the IPA file onto `runtime-device/verify-ipa-windows.cmd`. The launcher
+   will use Python and automatically compare the sibling CI report if present.
+   No dependencies are installed by the launcher.
+4. Alternatively, run this in PowerShell from the repository root:
+
+```powershell
+py -3 runtime-device/verify_device_ipa.py "C:\Downloads\AndroidRuntime-v0.0.49-arm64-UNSIGNED.ipa" --report "C:\Downloads\ipa-report.json"
+```
+
+Use `--json` for structured output or `--sha256 <64-hex-digest>` to compare an
+expected digest obtained separately from a trusted source. A report downloaded
+from the same untrusted source is not independent authentication. If no trusted
+report or digest is available the tool reports this limitation explicitly.
+Exit status 0 means only that preflight checks passed; 2 means refused/rejected.
+
+The verifier streams every file and verifies archive CRCs, checks SHA-256 and
+CI report metadata, rejects unsafe Windows paths, duplicate/colliding entries,
+ZIP traversal, unusual modes, signing-profile material, oversized archives,
+missing executables, simulator builds and invalid Framework or guest data.
+Only the few fixed inspection paths are copied into an automatically cleaned
+temporary directory. It does not run files inside the IPA. Compiled build
+versions 47 (shell only), 48 (linked), and 49 (linked self-test) are supported.
+
+**PASS is not permission to install an unsigned IPA.** No cryptographic code
+signature, certificate, provisioning authorization, installation, wireless
+renewal, Android boot or game compatibility is verified. Follow the authorized
+device signing procedure in the previous section after obtaining a genuine
+build. Before the first real build, no valid installable IPA exists.
+
+### Offline preflight regression
+
+The v0.0.35 saved archive's actual SHA-256 matched the existing manifest and
+GitHub Actions digest. All 251 exact device SDK/source/patch files restored
+and re-verified locally without allocating a runner. The v51 synthetic IPA
+tests cover the three supported build versions, hash/report mismatch, damaged
+CRC, unsafe names, signing data, permission and guest/Framework failures, and
+CLI exit status. Local Linux tests are not evidence of a Windows launcher or
+physical iPad run. An actual Mac build remains the next compile milestone.
