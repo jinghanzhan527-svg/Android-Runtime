@@ -1,0 +1,255 @@
+name: Physical iPad QCOW2 disk test payload
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/runtime-linux-disk-device-payload.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prepare-linux:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install host-only image tools and reference QEMU
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libarchive-tools zstd lz4 lzop qemu-system-arm squashfs-tools kmod qemu-utils
+          qemu-system-aarch64 --version
+      - name: Prepare versioned Alpine ARM64 kernel and minimal initramfs
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p output work/alpine work/RuntimeGuestProbe.app
+          BASE=https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64
+          ISO=alpine-virt-3.23.8-aarch64.iso
+          ROOT=alpine-minirootfs-3.23.8-aarch64.tar.gz
+          # Pin the digests recorded in the successful download step of run 49998735643.
+          printf '%s  %s\n' a7a629b626a7bb9e72590b5ff37261aea99cf3fa5ddd395ca4681f15465a6f94 "$ISO" > "work/alpine/$ISO.sha256"
+          printf '%s  %s\n' 3f1bd6811370264cc363bb991ff15ac67621b239ea6e25ff2eb22af3d0641473 "$ROOT" > "work/alpine/$ROOT.sha256"
+          for f in "$ISO" "$ROOT"; do
+            curl --fail --location --proto '=https' --retry 1 --max-time 90 "$BASE/$f" -o "work/alpine/$f"
+            (cd work/alpine && shasum -a 256 -c "$f.sha256")
+          done
+          cp work/alpine/*.sha256 output/
+          printf '%s\n' "$BASE/$ISO" "$BASE/$ROOT" > output/linux-sources.txt
+          bsdtar -tf "work/alpine/$ISO" > output/alpine-iso-entries.txt
+          KERNEL=$(awk '/(^|\/)boot\/vmlinuz-virt$/ {print}' output/alpine-iso-entries.txt)
+          test -n "$KERNEL"
+          bsdtar -xOf "work/alpine/$ISO" "$KERNEL" > work/alpine/vmlinuz
+          bsdtar -xOf "work/alpine/$ISO" boot/config-6.18.60-0-virt > output/kernel-config.txt
+          : > output/virtio-module-plan.txt
+          # The pinned kernel config tells us whether driver modules are needed.
+          for opt in VIRTIO_MMIO VIRTIO_BLK; do
+            grep -E "^CONFIG_$opt=(y|m)$" output/kernel-config.txt
+          done
+          if grep -Eq '^CONFIG_(VIRTIO_MMIO|VIRTIO_BLK)=m$' output/kernel-config.txt; then
+            bsdtar -xOf "work/alpine/$ISO" boot/modloop-virt > work/alpine/modloop
+            unsquashfs -no-progress -d work/modloop work/alpine/modloop
+            MODULE_DIR=$(find "$PWD/work/modloop" -type d -name '6.18.60-0-virt')
+            test -n "$MODULE_DIR"
+            test "$(printf '%s\n' "$MODULE_DIR" | wc -l)" -eq 1
+            RELEASE=$(basename "$MODULE_DIR")
+            mkdir -p work/module-root/lib/modules
+            ln -s "$MODULE_DIR" "work/module-root/lib/modules/$RELEASE"
+            depmod -b "$PWD/work/module-root" "$RELEASE"
+            for module in virtio_mmio virtio_blk; do
+              OPT=$(printf '%s' "$module" | tr '[:lower:]' '[:upper:]')
+              if grep -Fx "CONFIG_$OPT=m" output/kernel-config.txt; then
+                modprobe --show-depends --ignore-install -d "$PWD/work/module-root" -S "$RELEASE" "$module"
+              fi
+            done | tee output/virtio-module-plan.txt
+          fi
+          cat > output/prepare-linux.py <<'PYTHON'
+          import bz2, gzip, io, lzma, stat, struct, subprocess, tarfile
+          from pathlib import Path
+
+          app = Path("work/RuntimeGuestProbe.app")
+          image = Path("work/alpine/vmlinuz").read_bytes()
+          def decode_image(blob):
+              print("Input size:", len(blob), "header:", blob[:64].hex(), flush=True)
+              if blob[56:60] == b"ARM\x64":
+                  return blob
+              if blob[:2] == b"MZ" and blob[4:8] == b"zimg":
+                  # Linux EFI zboot: little-endian offset and length, then codec.
+                  offset, size = struct.unpack_from("<II", blob, 8)
+                  codec = blob[24:56].split(b"\0", 1)[0].decode("ascii")
+                  assert 64 <= offset < len(blob) and 0 < size <= len(blob)-offset, "Malformed zboot payload bounds"
+                  blob = blob[offset:offset+size]
+                  print("EFI zboot:", codec, "offset", offset, "bytes", size, flush=True)
+              else:
+                  codec = next((c for magic,c in (
+                      (b"\x1f\x8b","gzip"),(b"\xfd7zXZ\x00","xz"),
+                      (b"\x28\xb5\x2f\xfd","zstd"),(b"\x04\x22\x4d\x18","lz4"),
+                      (b"\x02\x21\x4c\x18","lz4"),(b"BZh","bzip2")
+                  ) if blob.startswith(magic)), "")
+              if codec == "gzip":
+                  return gzip.decompress(blob)
+              if codec in ("xz", "lzma"):
+                  return lzma.decompress(blob)
+              if codec == "bzip2":
+                  return bz2.decompress(blob)
+              if codec in ("zstd", "lz4", "lzo"):
+                  cmd = {"zstd":["zstd","-q","-d","-c"],"lz4":["lz4","-q","-d","-c"],"lzo":["lzop","-d","-c"]}[codec]
+                  return subprocess.run(cmd, input=blob, check=True, stdout=subprocess.PIPE, timeout=60).stdout
+              raise ValueError(f"Unsupported Linux kernel codec: {codec!r}")
+          image = decode_image(image)
+          assert image[56:60] == b"ARM\x64", "Decoded payload is not an ARM64 Linux Image"
+          (app / "linux.Image").write_bytes(image)
+
+          # Read only specific known files; never unpack arbitrary archive paths.
+          with tarfile.open("work/alpine/alpine-minirootfs-3.23.8-aarch64.tar.gz") as root:
+              entries = {m.name.removeprefix("./").lstrip("/"): m for m in root.getmembers()}
+              def get_file(name):
+                  with root.extractfile(entries[name]) as f:
+                      return f.read()
+              busybox = get_file("bin/busybox")
+              musl = get_file("lib/ld-musl-aarch64.so.1")
+          for binary in (busybox, musl):
+              assert binary[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", binary, 18)[0] == 183
+          # Keep PID 1 alive on failure; the host's bounded watchdog will stop it.
+          init = b"""#!/bin/busybox sh
+          B=/bin/busybox
+          fail() {
+              echo RUNTIME_DISK_WRITE_FAIL
+              while :; do "$B" sleep 1; done
+          }
+          [ "$$" = 1 ] || fail
+          "$B" mount -t proc proc /proc || fail
+          [ "$("$B" uname -m)" = aarch64 ] || fail
+          "$B" cat /proc/version || fail
+          "$B" mount -t sysfs sysfs /sys || fail
+          for mod in /modules/*.ko; do
+              [ -f "$mod" ] || continue
+              "$B" insmod "$mod" || fail
+          done
+          # Operate only on the dedicated, newly created 1 GiB virtual disk.
+          n=0
+          while [ ! -r /sys/class/block/vda/dev ]; do
+              n=$((n+1))
+              [ "$n" -lt 15 ] || fail
+              "$B" sleep 1
+          done
+          [ "$("$B" cat /sys/class/block/vda/size)" = 2097152 ] || fail
+          dev=$("$B" cat /sys/class/block/vda/dev)
+          major=${dev%:*}
+          minor=${dev#*:}
+          [ -b /dev/vda ] || "$B" mknod /dev/vda b "$major" "$minor" || fail
+          "$B" dd if=/dev/vda of=/readback bs=512 count=1 || fail
+          "$B" cmp /readback /expected-sector || fail
+          "$B" dd if=/dev/vda of=/readback bs=512 skip=1 count=1 || fail
+          if "$B" cmp -s /readback /write-sector; then
+              # A fresh VM process discovered the data written on the previous boot.
+              echo RUNTIME_DISK_PERSISTENCE_OK
+          else
+              "$B" cmp /readback /expected-sector || fail
+              "$B" dd if=/write-sector of=/dev/vda bs=512 seek=1 count=1 conv=notrunc || fail
+              "$B" sync
+              "$B" dd if=/dev/vda of=/readback bs=512 skip=1 count=1 || fail
+              "$B" cmp /readback /write-sector || fail
+          fi
+          echo RUNTIME_DISK_WRITE_OK
+          exec "$B" poweroff -f
+          """
+          # newc cpio, with a real console device for Linux PID 1.
+          archive = io.BytesIO()
+          ino = 0
+          def add(name, mode, data=b"", rmaj=0, rmin=0):
+              global ino
+              ino += 1
+              path = name.encode() + b"\0"
+              values = [ino, mode, 0, 0, 2 if stat.S_ISDIR(mode) else 1, 0,
+                        len(data), 0, 0, rmaj, rmin, len(path), 0]
+              archive.write(b"070701" + b"".join(f"{v:08x}".encode() for v in values))
+              archive.write(path)
+              archive.write(b"\0" * (-archive.tell() % 4))
+              archive.write(data)
+              archive.write(b"\0" * (-archive.tell() % 4))
+          for name in ("bin", "lib", "dev", "proc", "sys", "modules"):
+              add(name, stat.S_IFDIR | 0o755)
+          add("dev/console", stat.S_IFCHR | 0o600, rmaj=5, rmin=1)
+          add("dev/null", stat.S_IFCHR | 0o666, rmaj=1, rmin=3)
+          add("bin/busybox", stat.S_IFREG | 0o755, busybox)
+          add("lib/ld-musl-aarch64.so.1", stat.S_IFREG | 0o755, musl)
+          add("lib/libc.musl-aarch64.so.1", stat.S_IFREG | 0o755, musl)
+          seen = set()
+          modules = []
+          for line in Path("output/virtio-module-plan.txt").read_text().splitlines():
+              parts = line.split()
+              if not parts or parts[0] == "builtin":
+                  continue
+              assert parts[0] == "insmod" and len(parts) == 2, line
+              path = Path(parts[1]).resolve()
+              assert path.is_relative_to(Path("work/modloop").resolve()), path
+              if path in seen:
+                  continue
+              seen.add(path)
+              raw = path.read_bytes()
+              if path.suffix == ".zst":
+                  raw = subprocess.check_output(["zstd","-q","-d","-c"], input=raw)
+              elif path.suffix == ".xz":
+                  raw = lzma.decompress(raw)
+              elif path.suffix == ".gz":
+                  raw = gzip.decompress(raw)
+              assert raw[:4] == b"\x7fELF" and struct.unpack_from("<H",raw,18)[0] == 183, path
+              add(f"modules/{len(modules):03d}.ko", stat.S_IFREG | 0o644, raw)
+              modules.append(path.name)
+          expected = bytes(512)
+          written = (b"RUNTIME_IPAD_DISK_PERSIST_V1" * 32)[:512]
+          add("expected-sector", stat.S_IFREG | 0o444, expected)
+          add("write-sector", stat.S_IFREG | 0o444, written)
+          (Path("output") / "expected-prefix.raw").write_bytes(expected+written)
+          Path("output/virtio-modules.txt").write_text("\n".join(modules)+"\n")
+          add("init", stat.S_IFREG | 0o755, init)
+          add("TRAILER!!!", 0)
+          data = archive.getvalue()
+          (app / "linux-initramfs.cpio.gz").write_bytes(gzip.compress(data, mtime=0))
+          Path("output/linux-init.sh").write_bytes(init)
+          print("ARM64 Image bytes:", len(image), "initramfs bytes:", len(data))
+          PYTHON
+          python3 output/prepare-linux.py | tee output/linux-preparation.txt
+          shasum -a 256 work/RuntimeGuestProbe.app/linux.Image work/RuntimeGuestProbe.app/linux-initramfs.cpio.gz | tee output/linux-input-sha256.txt
+      - name: Reference-test write then persistence on newly created QCOW2
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euxo pipefail
+          qemu-img create -f qcow2 work/test.qcow2 1G
+          for n in 1 2; do
+            timeout 90s qemu-system-aarch64 -no-user-config -machine virt,secure=off,virtualization=off -accel tcg,thread=single,tb-size=16 -cpu cortex-a57 -m 512M -smp 1 -nodefaults -display none -serial "file:$PWD/output/reference-serial-$n.txt" -monitor none -nic none -drive "file=$PWD/work/test.qcow2,format=qcow2,if=none,id=data0,cache=writethrough" -device virtio-blk-device,drive=data0 -kernel work/RuntimeGuestProbe.app/linux.Image -initrd work/RuntimeGuestProbe.app/linux-initramfs.cpio.gz -append 'console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init nokaslr loglevel=5'
+            tr -d '\r' < "output/reference-serial-$n.txt" > "output/reference-serial-normalized-$n.txt"
+            grep -Fx 'RUNTIME_DISK_WRITE_OK' "output/reference-serial-normalized-$n.txt"
+            if grep -E 'RUNTIME_DISK_WRITE_FAIL|Kernel panic' "output/reference-serial-normalized-$n.txt"; then exit 1; fi
+          done
+          if grep -Fx 'RUNTIME_DISK_PERSISTENCE_OK' output/reference-serial-normalized-1.txt; then exit 1; fi
+          grep -Fx 'RUNTIME_DISK_PERSISTENCE_OK' output/reference-serial-normalized-2.txt
+          qemu-img check work/test.qcow2
+          qemu-img convert -f qcow2 -O raw -S 4k work/test.qcow2 work/test.raw
+          cmp -n 1024 work/test.raw output/expected-prefix.raw
+          echo 'PASS: reference QEMU QCOW2 write and persistence across two independent boots' | tee output/reference-results.txt
+      - name: Package only the matching disk-test initramfs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          echo 'acb635444e1e736363865c903225e739010ad79e1db51caa17b8f6aa363124a6  work/RuntimeGuestProbe.app/linux.Image' | sha256sum -c -
+          mkdir -p payload
+          cp work/RuntimeGuestProbe.app/linux-initramfs.cpio.gz payload/linux-disk-test-initramfs.cpio.gz
+          cp output/reference-results.txt output/linux-input-sha256.txt output/linux-init.sh output/linux-sources.txt output/prepare-linux.py payload/
+          (cd payload && sha256sum linux-disk-test-initramfs.cpio.gz > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-linux-disk-device-payload
+          path: payload/
+          compression-level: 1
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-linux-disk-device-report
+          path: output/
+          retention-days: 7
