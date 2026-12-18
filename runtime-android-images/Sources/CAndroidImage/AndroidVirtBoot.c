@@ -32,6 +32,12 @@ static int write_exact(int fd,uint64_t off,const void *buf,size_t len){
         off+=(uint64_t)n;p+=n;len-=(size_t)n;}
     return 0;
 }
+/* If resetting an output fails, report that failure; never claim a clean rollback. */
+static int reset_failed_output(int fd,int original_error){
+    int rc;
+    do {rc=ftruncate(fd,0);} while(rc<0&&errno==EINTR);
+    return rc<0?errno:original_error;
+}
 static int check_distinct(int a,int b){
     struct stat x,y;if(fstat(a,&x)||fstat(b,&y))return errno;
     if(!S_ISREG(x.st_mode)||!S_ISREG(y.st_mode))return EINVAL;
@@ -80,7 +86,7 @@ int rb_extract(int boot,int init,int ko,int ro,rb_cancel_fn f,void *ctx){
     if(!(rc=copy_range(boot,ko,b.kernel_offset,b.kernel_bytes,0,NULL,f,ctx)))
         rc=copy_range(ram_source,ro,i.ramdisk_offset,i.ramdisk_bytes,0,NULL,f,ctx);
     if(!rc&&(fsync(ko)||fsync(ro)))rc=errno;
-    if(rc){(void)ftruncate(ko,0);(void)ftruncate(ro,0);}
+    if(rc){rc=reset_failed_output(ko,rc);rc=reset_failed_output(ro,rc);}
     return rc;
 }
 static int fill_range(int fd,uint64_t off,uint64_t n,const unsigned char *pattern,
@@ -141,7 +147,7 @@ int rb_stage_partition(int source,int out,rb_cancel_fn f,void *ctx){
     ri_info raw;
     if(!rc){rc=ri_inspect_fd(out,&raw);if(!rc&&raw.format!=RI_EXT4&&raw.format!=RI_EROFS)rc=ENOTSUP;}
     if(!rc&&fsync(out))rc=errno;
-    if(rc)(void)ftruncate(out,0);
+    if(rc)rc=reset_failed_output(out,rc);
     return rc;
 }
 
