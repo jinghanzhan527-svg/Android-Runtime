@@ -1,9 +1,13 @@
 name: Runtime linked physical iPad App v0.0.48
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/runtime-device-linked-v48.yml'
   workflow_dispatch:
     inputs:
       mode:
-        description: "Linked device build consumes macOS minutes; portable is the safe default"
+        description: "Manual linked device build uses macOS; portable is the safe default"
         type: choice
         required: true
         default: portable
@@ -23,7 +27,7 @@ on:
         type: string
         default: '49991070114'
       backup_release_tag:
-        description: "Verified private backup release (default); clear only to use the original Actions artifact"
+        description: "Verified backup release (default); clear only to use the original Actions artifact"
         type: string
         default: 'backup-v0.0.35'
 permissions:
@@ -34,6 +38,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   portable:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -42,30 +47,30 @@ jobs:
         run: bash runtime-validation/run_portable.sh
   preflight:
     needs: portable
-    if: inputs.mode == 'linked-device'
+    if: (github.event_name == 'push' && github.event.repository.private == false) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'linked-device')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        if: inputs.backup_release_tag == ''
+        if: github.event_name == 'workflow_dispatch' && inputs.backup_release_tag == ''
         with:
           name: qemu-ios-vm-init-v0.0.35-report
           run-id: ${{ inputs.integration_run_id }}
           github-token: ${{ github.token }}
           path: work/old
-      - name: Retrieve existing private backup only if selected
-        if: inputs.backup_release_tag != ''
+      - name: Retrieve existing verified backup only if selected
+        if: github.event_name == 'push' || inputs.backup_release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.backup_release_tag }}
+          TAG: ${{ github.event_name == 'push' && 'backup-v0.0.35' || inputs.backup_release_tag }}
         run: |
           set -euo pipefail
           mkdir -p work
           gh release download "$TAG" --pattern android-runtime-v0.0.35-successful-build.zip --dir work --repo "$GITHUB_REPOSITORY"
       - name: Verify exact device SDK and patches before allocating a Mac
         env:
-          TAG: ${{ inputs.backup_release_tag }}
+          TAG: ${{ github.event_name == 'push' && 'backup-v0.0.35' || inputs.backup_release_tag }}
         run: |
           set -euo pipefail
           SOURCE=work/old
@@ -79,7 +84,7 @@ jobs:
           retention-days: 1
   device:
     needs: preflight
-    if: inputs.mode == 'linked-device'
+    if: (github.event_name == 'push' && github.event.repository.private == false) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'linked-device')
     runs-on: macos-26-intel
     timeout-minutes: 35
     steps:
@@ -102,7 +107,7 @@ jobs:
           (cd work/link-kit && shasum -a 256 RuntimeQEMU.framework/RuntimeQEMU adapter.o > SHA256SUMS)
           ditto -c -k --keepParent work/link-kit output/RuntimeQEMU-v0.0.48-arm64-device-link-kit.zip
       - name: Build current device self-test App and IPA without a second Mac job
-        if: inputs.app_variant == 'self-test'
+        if: github.event_name == 'push' || inputs.app_variant == 'self-test'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -115,7 +120,7 @@ jobs:
           python3 runtime-device/package_device_ipa.py "$APP" output/AndroidRuntime-v0.0.49-arm64-UNSIGNED.ipa --version 0.0.49 | tee output/ipa-report.json
           echo 'Unsigned device IPA; authorized signing and actual iPad launch required. Guest execution not tested.' > output/INSTALLATION-STATUS.txt
       - name: Link the basic App and embed the device framework
-        if: inputs.app_variant == 'basic-linked'
+        if: github.event_name == 'workflow_dispatch' && inputs.app_variant == 'basic-linked'
         timeout-minutes: 10
         run: |
           set -euo pipefail
