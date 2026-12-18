@@ -1,6 +1,7 @@
 name: Runtime linked physical iPad App v0.0.48
 on:
   push:
+    # Explicit workflow revisions trigger the public build; no automatic private job.
     branches: [main]
     paths:
       - '.github/workflows/runtime-device-linked-v48.yml'
