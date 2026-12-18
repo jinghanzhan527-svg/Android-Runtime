@@ -60,7 +60,7 @@ jobs:
             depmod -b "$PWD/work/module-root" "$RELEASE"
             for module in virtio_mmio virtio_blk; do
               OPT=$(printf '%s' "$module" | tr '[:lower:]' '[:upper:]')
-              if grep -Fx "CONFIG_$OPT=m" output/kernel-config.txt; then
+              if grep -Fqx "CONFIG_$OPT=m" output/kernel-config.txt; then
                 modprobe --show-depends --ignore-install -d "$PWD/work/module-root" -S "$RELEASE" "$module"
               fi
             done | tee output/virtio-module-plan.txt
@@ -117,6 +117,8 @@ jobs:
           B=/bin/busybox
           fail() {
               echo RUNTIME_DISK_WRITE_FAIL
+              "$B" sync
+              "$B" poweroff -f
               while :; do "$B" sleep 1; done
           }
           [ "$$" = 1 ] || fail
